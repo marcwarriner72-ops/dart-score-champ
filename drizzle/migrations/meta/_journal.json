@@ -113,6 +113,13 @@
       "when": 1795292119863,
       "tag": "0015_restrict_profiles_read",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795347614964,
+      "tag": "0016_replace_placeholder_fixtures",
+      "breakpoints": true
     }
   ]
 }
