@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, FileUp, Loader2, XCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { guessCountry } from "@/lib/league";
+import { tournamentFormat, type FixtureFormat } from "@/lib/fixture-format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -49,7 +50,7 @@ function toDate(row: Row) {
   if (!raw) return null;
   // dd/mm/yyyy [hh:mm] -> yyyy-mm-dd hh:mm
   const uk = raw.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(.*)$/);
-  if (uk) raw = `${uk[3]}-${uk[2]!.padStart(2, "0")}-${uk[1]!.padStart(2, "0")}${uk[4]}`;
+  if (uk?.[1] && uk[2] && uk[3]) raw = `${uk[3]}-${uk[2].padStart(2, "0")}-${uk[1].padStart(2, "0")}${uk[4] ?? ""}`;
   let when = new Date(raw.replace(/^(\d{4}-\d{2}-\d{2}) /, "$1T"));
   if (isNaN(when.getTime())) when = new Date(raw);
   return isNaN(when.getTime()) ? null : when;
@@ -88,6 +89,10 @@ export function parseFixtureCsv(text: string, defaults: CsvDefaults = {}) {
     }
     const fmtRaw = (r.scored_in ?? "").trim().toLowerCase();
     const tournament = r.tournament?.trim() || defaults.tournament?.trim() || null;
+    if (fmtRaw && !/^(legs?|sets?)$/.test(fmtRaw)) {
+      errors.push(`Row ${line} skipped: format must be Legs or Sets`);
+      return;
+    }
     rows.push({
       player_a: a,
       player_b: b,
@@ -96,7 +101,7 @@ export function parseFixtureCsv(text: string, defaults: CsvDefaults = {}) {
       round: r.round?.trim() || null,
       match_label: r.match_label?.trim() || null,
       country: r.host_country ? toCountry(r.host_country) : defaults.country || (tournament && guessCountry(tournament)) || "GB",
-      format: fmtRaw ? (fmtRaw.startsWith("leg") ? "legs" : "sets") : defaults.format ?? "sets",
+      format: fmtRaw ? (fmtRaw.startsWith("leg") ? "legs" : "sets") : defaults.format ?? tournamentFormat(tournament),
       starts_at: when.toISOString(),
     });
   });
@@ -111,13 +116,17 @@ export function CsvBulkUpload() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>(null);
   const [tournament, setTournament] = useState("");
-  const [format, setFormat] = useState<"legs" | "sets">("sets");
+  const [formatOverride, setFormatOverride] = useState<FixtureFormat>();
+  const format = formatOverride ?? tournamentFormat(tournament);
 
   async function handleFile(file: File) {
     setBusy(true);
     setStatus(null);
     try {
-      const { rows, errors } = parseFixtureCsv(await file.text(), { tournament, format });
+      const { rows, errors } = parseFixtureCsv(await file.text(), {
+        tournament,
+        ...(formatOverride ? { format: formatOverride } : {}),
+      });
       if (!rows.length) {
         setStatus({ ok: false, messages: errors.slice(0, 8) });
         return;
@@ -147,26 +156,32 @@ export function CsvBulkUpload() {
       <div className="grid grid-cols-[1fr_auto] gap-2">
         <input
           value={tournament}
-          onChange={(e) => setTournament(e.target.value)}
+          onChange={(e) => {
+            setTournament(e.target.value);
+            setFormatOverride(undefined);
+          }}
           placeholder="Tournament name (e.g. World Series Finals)"
           aria-label="Tournament name for this upload"
           className="h-11 rounded-md border border-input bg-background px-3 text-sm"
         />
         <div className="flex overflow-hidden rounded-md border border-input">
           {(["legs", "sets"] as const).map((f) => (
-            <button
+            <Button
               key={f}
               type="button"
-              onClick={() => setFormat(f)}
-              className={cn("px-3 text-xs font-bold uppercase", format === f ? "bg-primary text-primary-foreground" : "text-muted-foreground")}
+              variant={format === f ? "default" : "ghost"}
+              aria-pressed={format === f}
+              onClick={() => setFormatOverride(f)}
+              className="h-11 rounded-none px-3 text-xs font-bold uppercase"
             >
               {f}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
-      <button
+      <Button
         type="button"
+        variant="ghost"
         onClick={() => inputRef.current?.click()}
         onDragOver={(e) => {
           e.preventDefault();
@@ -181,14 +196,14 @@ export function CsvBulkUpload() {
         }}
         disabled={busy}
         className={cn(
-          "flex w-full flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 px-4 py-8 text-center transition-colors",
+          "flex h-auto w-full flex-col items-center gap-2 whitespace-normal rounded-lg border-2 border-dashed border-primary/40 bg-primary/5 px-4 py-8 text-center transition-colors",
           drag && "border-primary bg-primary/15",
         )}
       >
         {busy ? <Loader2 className="size-8 animate-spin text-primary" /> : <FileUp className="size-8 text-primary" />}
         <span className="text-sm font-semibold">{busy ? "Importing…" : "Drop a CSV here or tap to choose"}</span>
         <span className="text-xs text-muted-foreground">Columns: {COLUMNS.join(", ")}</span>
-      </button>
+      </Button>
       <input
         ref={inputRef}
         type="file"

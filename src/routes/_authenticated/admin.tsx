@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ChevronDown, Pencil, RotateCcw, Trash2, Unlock, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { CsvBulkUpload } from "@/components/CsvBulkUpload";
+import { tournamentFormat } from "@/lib/fixture-format";
 import { ForceSync } from "@/components/ForceSync";
 import { SyncFixtures } from "@/components/SyncFixtures";
 import { SyncResults } from "@/components/SyncResults";
@@ -407,9 +408,10 @@ function NewMatchForm() {
   const [country, setCountry] = useState("GB");
   const [confirming, setConfirming] = useState(false);
 
-  /** Picking a known competition pre-fills its host country. */
+  /** A new tournament pre-fills format and country; admins can still override. */
   function pickTournament(v: string) {
     setTournament(v);
+    setFormat(tournamentFormat(v));
     const guess = guessCountry(v);
     if (guess) setCountry(guess);
   }

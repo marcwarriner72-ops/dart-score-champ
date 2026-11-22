@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tournamentFormat } from "./fixture-format";
 
 export const FIXTURE_LOOKAHEAD_DAYS = 7;
 const named = z.object({ name: z.string().max(200) });
@@ -61,7 +62,7 @@ export function mapFixture(raw: unknown, roster: string[], tournaments: string[]
   const tournament = tournaments.find((name) => competition[0].test(name.trim())) ?? competition[1];
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "numeric", hourCycle: "h23" }).format(new Date(f.startTime)));
   return { player_a: a, player_b: b, tournament, round: f.round?.name ?? null,
-    starts_at: new Date(f.startTime).toISOString(), format: /world (?:darts )?championship|world grand prix/i.test(tournament) ? "sets" : "legs",
+    starts_at: new Date(f.startTime).toISOString(), format: tournamentFormat(tournament),
     country: competition[2], session: hour < 17 ? "Afternoon" : "Evening", external_event_id: `datasportsapi:${f.id}` };
 }
 
