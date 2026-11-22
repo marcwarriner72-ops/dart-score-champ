@@ -120,6 +120,13 @@
       "when": 1795347614964,
       "tag": "0016_replace_placeholder_fixtures",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795361648113,
+      "tag": "0017_restrict_news_calendar_reads",
+      "breakpoints": true
     }
   ]
 }
