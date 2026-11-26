@@ -25,6 +25,20 @@ export type SyncFixture = {
 };
 
 export const playerKey = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Resolve provider abbreviations such as "Kist C." only when the roster match is unambiguous. */
+export function resolvePlayerName(value: string, roster: string[]) {
+  const trimmed = value.trim();
+  const exact = roster.find((name) => playerKey(name) === playerKey(trimmed));
+  if (exact) return exact;
+  const abbreviated = trimmed.match(/^(.+?)\s+([a-z])\.?$/i);
+  if (!abbreviated?.[1] || !abbreviated[2]) return trimmed;
+  const surname = playerKey(abbreviated[1]);
+  const initial = abbreviated[2].toLowerCase();
+  const candidates = roster.filter((name) => playerKey(name).startsWith(initial) && playerKey(name).endsWith(surname));
+  return candidates.length === 1 ? candidates[0]! : trimmed;
+}
+
 export function fixtureKey(f: Pick<SyncFixture, "player_a" | "player_b" | "starts_at">) {
   return `${new Date(f.starts_at).toISOString().slice(0, 10)}|${[playerKey(f.player_a), playerKey(f.player_b)].sort().join("|")}`;
 }
@@ -37,7 +51,7 @@ const competitions: [RegExp, string, string | null][] = [
   [/^(?:pdc )?premier league(?: darts| of darts)?$/i, "Premier League Darts", null],
   [/^(?:pdc )?world matchplay$/i, "World Matchplay", "GB"],
   [/^(?:pdc )?uk open$/i, "UK Open", "GB"],
-  [/^(?:pdc )?players championship finals$/i, "Players Championship Finals", "GB"],
+  [/^(?:pdc )?players championship(?: finals)?$/i, "Players Championship Finals", "GB"],
   [/^(?:pdc )?european championship$/i, "European Championship", "DE"],
   [/^(?:pdc )?world cup of darts$/i, "World Cup of Darts", "DE"],
   [/^(?:pdc )?world series of darts finals$/i, "World Series of Darts Finals", "NL"],
@@ -56,8 +70,7 @@ export function mapFixture(raw: unknown, roster: string[], tournaments: string[]
   if (f.status.type !== "notstarted" || new Date(f.startTime) <= now || !f.home || !f.away) return null;
   const competition = competitions.find(([pattern]) => pattern.test(f.league.name.trim()));
   if (!competition) return null;
-  const resolve = (value: string) => roster.find((n) => playerKey(n) === playerKey(value)) ?? value.trim();
-  const a = resolve(f.home.name), b = resolve(f.away.name);
+  const a = resolvePlayerName(f.home.name, roster), b = resolvePlayerName(f.away.name, roster);
   if (!a || !b || /^(?:tbc|tbd|unknown|winner\b)/i.test(a) || /^(?:tbc|tbd|unknown|winner\b)/i.test(b) || playerKey(a) === playerKey(b)) return null;
   const tournament = tournaments.find((name) => competition[0].test(name.trim())) ?? competition[1];
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "numeric", hourCycle: "h23" }).format(new Date(f.startTime)));

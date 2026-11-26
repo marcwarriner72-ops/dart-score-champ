@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Recognize Players Championship provider naming, resolve abbreviated player names, and sync tomorrow's fixtures.
 - [x] DataSportsAPI fixture sync: secure key, prediction-safe transactional matching, six-hour `sync-darts-fixtures` schedule, admin Sync Fixtures Now button and live verification.
 - [ ] Publish the new fixture-sync callback so the scheduled job can reach it on the live site — waiting for permission to publish.
 - [x] Dashboard: gold-bordered summary and animated daily predictions panel
