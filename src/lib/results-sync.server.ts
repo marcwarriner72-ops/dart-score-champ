@@ -28,41 +28,49 @@ export async function syncDartsResults(db: SupabaseClient<Database>) {
   let graded = 0;
   const errors: string[] = [];
 
+  let calls = 0;
+  const dayFeed = async (day: string) => {
+    if (!dayCache.has(day)) {
+      calls++;
+      const res = await get(`/fixtures?sport=darts&date=${day}`) as { data?: unknown[] };
+      dayCache.set(day, Array.isArray(res?.data) ? res.data : []);
+    }
+    return dayCache.get(day)!;
+  };
+
+  // One bulk call per match day; statistics only for newly finished matches.
   for (const m of pending ?? []) {
     try {
-      let id = m.external_event_id?.startsWith("datasportsapi:") ? m.external_event_id.slice(14) : null;
-      let swapped = false;
-      if (!id) {
-        const day = m.starts_at.slice(0, 10);
-        if (!dayCache.has(day)) {
-          const res = await get(`/fixtures?sport=darts&date=${day}`) as { data?: unknown[] };
-          dayCache.set(day, Array.isArray(res?.data) ? res.data : []);
-        }
-        const a = playerKey(m.player_a), b = playerKey(m.player_b);
-        for (const f of dayCache.get(day)!) {
-          const o = f as { id?: number; home?: { name?: string }; away?: { name?: string } };
-          const h = playerKey(o.home?.name ?? ""), w = playerKey(o.away?.name ?? "");
-          if (h === a && w === b) { id = String(o.id); break; }
-          if (h === b && w === a) { id = String(o.id); swapped = true; break; }
-        }
-        if (!id) continue;
+      const linked = m.external_event_id?.startsWith("datasportsapi:") ? m.external_event_id.slice(14) : null;
+      const a = playerKey(m.player_a), b = playerKey(m.player_b);
+      let hit: { id: string; swapped: boolean; raw: unknown } | null = null;
+      for (const f of await dayFeed(m.starts_at.slice(0, 10))) {
+        const o = f as { id?: number; home?: { name?: string }; away?: { name?: string } };
+        const h = playerKey(o.home?.name ?? ""), w = playerKey(o.away?.name ?? "");
+        if ((linked && String(o.id) === linked) || (h === a && w === b)) { hit = { id: String(o.id), swapped: false, raw: f }; break; }
+        if (h === b && w === a) { hit = { id: String(o.id), swapped: true, raw: f }; break; }
       }
-      const result = parseFixtureResult(await get(`/fixtures/${id}`));
+      if (!hit) continue;
+      const result = parseFixtureResult(hit.raw);
       if (!result.finished || result.home === null || result.away === null || result.home === result.away) continue;
-      const stats = await get(`/fixtures/${id}/statistics`);
-      if (!sample) { sample = stats; if (!priorRuns) console.log("DataSportsAPI statistics sample", JSON.stringify(stats).slice(0, 4000)); }
-      const t180 = parse180s(stats);
-      const [sa, sb] = swapped ? [result.away, result.home] : [result.home, result.away];
+      let t180: number | null = null;
+      try {
+        calls++;
+        const stats = await get(`/fixtures/${hit.id}/statistics`);
+        if (!sample) { sample = stats; if (!priorRuns) console.log("DataSportsAPI statistics sample", JSON.stringify(stats).slice(0, 4000)); }
+        t180 = parse180s(stats);
+      } catch (e) { if (/HTTP 429/.test(String(e))) throw e; }
+      const [sa, sb] = hit.swapped ? [result.away, result.home] : [result.home, result.away];
       const { error: upErr } = await db.from("matches").update({
         score_a: sa, score_b: sb, status: "finished", ...(t180 !== null ? { total_180s: t180 } : {}),
-        external_event_id: m.external_event_id ?? `datasportsapi:${id}`,
+        external_event_id: m.external_event_id ?? `datasportsapi:${hit.id}`,
       }).eq("id", m.id).neq("status", "finished");
       if (upErr) throw upErr;
       graded++;
     } catch (e) { errors.push(e instanceof Error ? e.message : "error"); if (/HTTP 429/.test(String(e))) break; }
   }
   const summary = { checked: pending?.length ?? 0, graded, rate_limit_remaining: remaining, message: errors.length ? `${errors.length} lookups failed (${errors[0]})` : null };
-  await db.from("api_usage_log").insert({ job: "results", calls: (pending?.length ?? 0) ? 1 : 0, rate_limit_remaining: remaining });
+  await db.from("api_usage_log").insert({ job: "results", calls, rate_limit_remaining: remaining });
   await db.from("results_sync_runs").insert({ ...summary, raw_stats_sample: (sample ?? null) as never });
   return summary;
 }
