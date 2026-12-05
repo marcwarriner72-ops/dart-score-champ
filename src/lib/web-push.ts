@@ -15,6 +15,9 @@
  * The placeholder below is intentionally fake: never ship it as a real key.
  */
 
+/** Public VAPID key (safe to ship; same value as the VAPID_PUBLIC_KEY secret). */
+const VAPID_PUBLIC_KEY = "BC0eW-cFqxmO2En_jt5IiNmGZjHgpyrwJfjqs-_KVhlT8PxL2KPcee6G6hbSXw3MGjUmwJapH4zjgrS2KbDkac4";
+
 const PLACEHOLDER_VAPID_PUBLIC_KEY = "REPLACE_WITH_VAPID_PUBLIC_KEY";
 
 /** True when this browser can do Web Push at all. iPhone needs iOS 16.4+
@@ -30,7 +33,8 @@ export function pushSupported(): boolean {
 }
 
 export function getVapidPublicKey(): string | null {
-  const key = import.meta.env["VITE_VAPID_PUBLIC_KEY"] as string | undefined;
+  const key =
+    (import.meta.env["VITE_VAPID_PUBLIC_KEY"] as string | undefined) || VAPID_PUBLIC_KEY;
   return key && key !== PLACEHOLDER_VAPID_PUBLIC_KEY ? key : null;
 }
 
