@@ -75,6 +75,60 @@ fix; that file was never in Lovable's migration journal — 0013 already
 meant something else there — so it is inert and the 0018 copy is the
 applied one.)
 
+## Web Push (missing-predictions nudge)
+
+Sixty minutes before the first match of a session, opted-in players who
+have not predicted every match in that session get one push
+notification — even when the app is closed. It costs no DataSportAPI
+calls.
+
+- **How it works:** the Nudge toggle in My Profile & Settings creates a
+  Web Push subscription on that device (service worker `public/sw.js` +
+  VAPID) and saves it in `push_subscriptions`. A scheduled job calls
+  `POST /api/public/send-reminders` every 15 minutes; the route finds
+  sessions whose first match starts 55–75 minutes away, checks
+  `predictions` for each opted-in player, and sends one push per player
+  per session ("World Championship starts in an hour — you haven't
+  predicted N matches yet. Tap to pick your winners."). One nudge per
+  player per session is recorded in `push_reminder_log`, so it never
+  repeats. A player who has predicted every match in the session gets
+  nothing. The local in-app reminders and the admin preset blasts still
+  work alongside real push as a fallback.
+- **VAPID keys (do this before publishing):** generate a pair once with
+  `npx web-push generate-vapid-keys`. Put the PUBLIC key in Lovable twice
+  — as the server secret `VAPID_PUBLIC_KEY` and as the client env var
+  `VITE_VAPID_PUBLIC_KEY` (same value). Put the PRIVATE key in Lovable
+  Secrets as `VAPID_PRIVATE_KEY` — server-only, never commit it or paste
+  it into chat. `VAPID_SUBJECT` (a URL or mailto: identifying the sender)
+  is optional and defaults to the live app URL. Until the keys are set,
+  the Nudge toggle falls back to local-only reminders and the reminder
+  route returns 502 — the app keeps working, push just stays off.
+- **Migration 0019 (do this before publishing):** the file
+  `drizzle/migrations/0019_push_subscriptions.sql` creates
+  `push_subscriptions` and `push_reminder_log`. Like 0013 before it, a
+  migration arriving via GitHub sync is NOT applied by Lovable
+  automatically — apply it with Lovable AI in Build mode (~2–3 credits,
+  as with 0018) or paste it into More → Database → Manage → SQL editor.
+  The Nudge toggle saves a subscription on switch-on, so the tables
+  must exist first.
+- **Job (create in Lovable after publishing):** Lovable → Database →
+  Manage → Jobs, add a job that POSTs to `/api/public/send-reminders`
+  every 15 minutes (same pattern as the sync jobs). Jobs live in
+  Lovable, not in this repo.
+- **Testing on real phones:** after publishing, each player must have
+  the Nudge toggle on (players who opted in before Web Push existed are
+  subscribed automatically on next open, if notification permission is
+  already granted). iPhone needs iOS 16.4+ and the app added to the Home
+  Screen as a PWA; Android/Chrome work once the service worker is
+  registered. Check DevTools → Application → Service Workers that
+  `/sw.js` is registered, then trigger the route 60 minutes before a
+  session and confirm the nudge arrives with the app closed.
+- **Risk:** `web-push` sends with Node's http/https modules. If
+  Lovable's server runtime does not provide them, the sender throws at
+  send time and the route returns 502. In that case the sender needs
+  replacing with a fetch + WebCrypto implementation; the subscription
+  storage, routes and reminder logic would not need to change.
+
 ## Build with Lovable
 
 Continue developing this project in the [Lovable editor](https://lovable.dev/projects/24647d33-dca6-4894-b543-ba7a74b6dd6d).
