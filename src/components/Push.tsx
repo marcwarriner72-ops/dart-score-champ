@@ -61,7 +61,7 @@ export function useNudgeSettings() {
           // Real push: subscribe this device, then save the subscription.
           // Any failure here is a real error — the toggle stays off.
           const subscription = await subscribeForPush();
-          await savePushSubscription(subscription);
+          await savePushSubscription({ data: subscription });
         } else {
           // No Web Push on this device yet: keep the local-only opt-in
           // and say so plainly instead of pretending push works.
@@ -136,7 +136,7 @@ export function usePushListener() {
         const existing = await getPushSubscription();
         if (existing || cancelled) return;
         const subscription = await subscribeForPush();
-        if (!cancelled) await savePushSubscription(subscription);
+        if (!cancelled) await savePushSubscription({ data: subscription });
       } catch {
         /* stays local-only until the player toggles — nothing breaks */
       }

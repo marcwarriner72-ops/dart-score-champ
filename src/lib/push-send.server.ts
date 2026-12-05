@@ -27,9 +27,9 @@ export type PushPayload = { title: string; body: string; url?: string; tag?: str
 let vapidConfigured = false;
 
 function vapidConfig() {
-  const publicKey = process.env.VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT ?? "https://dart-score-champ.lovable.app/";
+  const publicKey = process.env["VAPID_PUBLIC_KEY"];
+  const privateKey = process.env["VAPID_PRIVATE_KEY"];
+  const subject = process.env["VAPID_SUBJECT"] ?? "https://dart-score-champ.lovable.app/";
   if (!publicKey || !privateKey) {
     throw new Error(
       "Push notifications are not configured — add VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY to Lovable Secrets.",

@@ -30,7 +30,7 @@ export function pushSupported(): boolean {
 }
 
 export function getVapidPublicKey(): string | null {
-  const key = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
+  const key = import.meta.env["VITE_VAPID_PUBLIC_KEY"] as string | undefined;
   return key && key !== PLACEHOLDER_VAPID_PUBLIC_KEY ? key : null;
 }
 
@@ -88,13 +88,13 @@ export async function subscribeForPush(): Promise<PushSubscriptionJSON> {
   const registration = await registerServiceWorker();
   const subscription = await registration.pushManager.subscribe({
     userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(publicKey),
+    applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
   });
   const json = subscription.toJSON();
-  if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+  if (!json.endpoint || !json.keys?.["p256dh"] || !json.keys?.["auth"]) {
     throw new Error("The browser didn't return a usable push subscription.");
   }
-  return { endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth };
+  return { endpoint: json.endpoint, p256dh: json.keys["p256dh"], auth: json.keys["auth"] };
 }
 
 /** Remove this device's push subscription, if there is one. Never throws. */

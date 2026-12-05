@@ -23,9 +23,9 @@ describe("session grouping", () => {
       { id: "3", starts_at: "2026-12-12T12:30:00Z", tournament: "World Darts Championship", session: "Afternoon" },
     ]);
     expect(sessions).toHaveLength(2);
-    expect(sessions[0].key).toBe("World Darts Championship|2026-12-11|Evening");
-    expect(sessions[0].matchIds).toEqual(["1", "2"]);
-    expect(sessions[0].startsAt).toBe("2026-12-11T19:00:00Z");
+    expect(sessions[0]!.key).toBe("World Darts Championship|2026-12-11|Evening");
+    expect(sessions[0]!.matchIds).toEqual(["1", "2"]);
+    expect(sessions[0]!.startsAt).toBe("2026-12-11T19:00:00Z");
   });
 
   it("staggered starts in one evening session share a key and the earliest start", () => {
@@ -35,8 +35,8 @@ describe("session grouping", () => {
       { id: "3", starts_at: "2026-12-12T00:15:00Z", tournament: "World Darts Championship", session: "Evening" },
     ]);
     expect(sessions).toHaveLength(1);
-    expect(sessions[0].startsAt).toBe("2026-12-11T19:00:00Z");
-    expect(sessions[0].matchIds).toEqual(["1", "2", "3"]);
+    expect(sessions[0]!.startsAt).toBe("2026-12-11T19:00:00Z");
+    expect(sessions[0]!.matchIds).toEqual(["1", "2", "3"]);
   });
 });
 
