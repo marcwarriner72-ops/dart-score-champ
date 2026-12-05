@@ -38,6 +38,27 @@ BEGIN
     'player_a', 'Fixture Sync Test Alpha', 'player_b', 'Fixture Sync Test Beta',
     'starts_at', '2099-11-22T19:00:00Z', 'external_event_id', 'fixture-sync-test:alpha-beta')));
   IF counts->>'added' <> '0' OR counts->>'updated' <> '0' OR counts->>'unchanged' <> '1' THEN RAISE EXCEPTION 'Repeated refresh duplicated a fixture'; END IF;
+  -- A manually corrected start time is protected from the provider sync.
+  UPDATE public.matches SET starts_at_manual = true WHERE id = fixture_id;
+  counts := public.sync_darts_fixtures(jsonb_build_array(jsonb_build_object(
+    'player_a', 'Fixture Sync Test Alpha', 'player_b', 'Fixture Sync Test Beta',
+    'starts_at', '2099-11-22T21:30:00Z', 'external_event_id', 'fixture-sync-test:alpha-beta')));
+  IF counts->>'skipped' <> '1' OR NOT EXISTS (SELECT 1 FROM public.matches WHERE id = fixture_id AND starts_at = '2099-11-22T19:00:00Z' AND starts_at_manual) THEN
+    RAISE EXCEPTION 'Manually corrected start time was overwritten: %', counts;
+  END IF;
+  -- Same time from the provider is still unchanged, not skipped.
+  counts := public.sync_darts_fixtures(jsonb_build_array(jsonb_build_object(
+    'player_a', 'Fixture Sync Test Alpha', 'player_b', 'Fixture Sync Test Beta',
+    'starts_at', '2099-11-22T19:00:00Z', 'external_event_id', 'fixture-sync-test:alpha-beta')));
+  IF counts->>'unchanged' <> '1' THEN RAISE EXCEPTION 'Manual row with matching time should be unchanged: %', counts; END IF;
+  -- A manual upsert (CSV / Add a Match) may correct a protected time, and never duplicates.
+  counts := public.sync_darts_fixtures(jsonb_build_array(jsonb_build_object(
+    'player_a', 'Fixture Sync Test Alpha', 'player_b', 'Fixture Sync Test Beta',
+    'starts_at', '2099-11-22T20:00:00Z', 'external_event_id', 'fixture-sync-test:alpha-beta',
+    'starts_at_manual', true)));
+  IF counts->>'added' <> '0' OR counts->>'updated' <> '1' OR NOT EXISTS (SELECT 1 FROM public.matches WHERE id = fixture_id AND starts_at = '2099-11-22T20:00:00Z' AND starts_at_manual) THEN
+    RAISE EXCEPTION 'Manual upsert did not correct the protected time: %', counts;
+  END IF;
   UPDATE public.matches SET score_a = 5, score_b = 3, status = 'finished' WHERE id = fixture_id;
   counts := public.sync_darts_fixtures(jsonb_build_array(jsonb_build_object(
     'player_a', 'Fixture Sync Test Alpha', 'player_b', 'Fixture Sync Test Beta',
