@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fixtureDates, fixtureKey, mapFixture, resolvePlayerName } from "./fixture-sync";
+import { fixtureDates, fixtureKey, fixtureSweepDates, mapFixture, resolvePlayerName, selectFixtureDates } from "./fixture-sync";
 
 const now = new Date("2026-11-20T20:35:00Z");
 function event(overrides: Record<string, unknown> = {}) {
@@ -43,4 +43,22 @@ test("does not guess when an abbreviated roster name is ambiguous", () => {
 });
 test("looks ahead seven UTC dates starting today", () => {
   expect(fixtureDates(now)).toEqual(["2026-11-20", "2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"]);
+});
+test("full sweep covers thirty UTC dates starting today", () => {
+  const sweep = fixtureSweepDates(now);
+  expect(sweep).toHaveLength(30);
+  expect(sweep[0]).toBe("2026-11-20");
+  expect(sweep[29]).toBe("2026-12-19");
+});
+test("sweeps only when the far window is empty and not swept recently", () => {
+  // Nothing beyond the routine window: a new draw may be out there.
+  expect(selectFixtureDates(now, [], null).mode).toBe("sweep");
+  expect(selectFixtureDates(now, [], null).dates).toHaveLength(30);
+  // Swept an hour ago: wait, even though the far window is empty.
+  expect(selectFixtureDates(now, [], new Date("2026-11-20T19:35:00Z")).mode).toBe("routine");
+  // Swept three days ago: due again.
+  expect(selectFixtureDates(now, [], new Date("2026-11-17T20:35:00Z")).mode).toBe("sweep");
+  // A match already sits in the far window: routine is enough.
+  expect(selectFixtureDates(now, ["2026-12-05"], null).mode).toBe("routine");
+  expect(selectFixtureDates(now, ["2026-12-05"], null).dates).toHaveLength(7);
 });
