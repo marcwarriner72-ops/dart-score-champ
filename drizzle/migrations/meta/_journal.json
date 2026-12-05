@@ -127,6 +127,13 @@
       "when": 1795361648113,
       "tag": "0017_restrict_news_calendar_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796476433802,
+      "tag": "0018_protect_manual_start_times",
+      "breakpoints": true
     }
   ]
 }
