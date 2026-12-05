@@ -15,6 +15,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { supabase } from "@/integrations/supabase/client";
 import { Toaster } from "@/components/ui/sonner";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { registerServiceWorker } from "@/lib/web-push";
 
 function NotFoundComponent() {
   return (
@@ -134,6 +135,16 @@ function RootComponent() {
   const finishBoot = useCallback(() => {
     sessionStorage.setItem("darts:booted", "1");
     setBooting(false);
+  }, []);
+
+  // Register the Web Push service worker once. It does nothing until a
+  // player opts in to Nudge reminders; if registration fails (e.g. the
+  // browser has no service worker support) the app works exactly as
+  // before, with local-only reminders.
+  useEffect(() => {
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      registerServiceWorker().catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
