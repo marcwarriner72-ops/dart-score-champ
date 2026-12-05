@@ -1,9 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
+import { callsUsedToday, DAILY_API_CALL_BUDGET } from "./api-budget";
 import { playerKey } from "./fixture-sync";
 import { parse180s, parseFixtureResult } from "./results-sync";
 
 const BASE = "https://api.datasportsapi.com/v2";
+
+/**
+ * A match cannot realistically be finished sooner than this after it
+ * started (shortest legs matches run ~20 minutes). Checking sooner
+ * just burns a day-feed call to learn the match is still in play.
+ */
+export const MIN_MATCH_MINUTES_BEFORE_GRADING = 20;
 
 export async function syncDartsResults(db: SupabaseClient<Database>) {
   const key = process.env["DARTS_API_KEY"];
@@ -22,6 +30,23 @@ export async function syncDartsResults(db: SupabaseClient<Database>) {
     .lte("starts_at", new Date().toISOString()).neq("status", "finished").eq("archived", false).limit(40);
   if (error) throw new Error("Could not read fixtures");
 
+  // Only matches old enough to plausibly be finished are worth a
+  // provider call. A run with nothing gradeable makes ZERO calls —
+  // before this change every 30-minute run fetched the day feed for
+  // every started-but-unfinished match, including ones that had
+  // only just thrown off.
+  const gradeable = (pending ?? []).filter(
+    (m) => new Date(m.starts_at).getTime() <= Date.now() - MIN_MATCH_MINUTES_BEFORE_GRADING * 60 * 1000,
+  );
+  // Daily budget guard: grading is the most important job, so it may
+  // use the budget right up to the 90-call cap — but not past it.
+  let budgetOk = true;
+  if (gradeable.length) {
+    const used = await callsUsedToday(db);
+    budgetOk = used < DAILY_API_CALL_BUDGET;
+  }
+  const toCheck = budgetOk ? gradeable : [];
+
   const { count: priorRuns } = await db.from("results_sync_runs").select("id", { count: "exact", head: true }).not("raw_stats_sample", "is", null);
   let sample: unknown = null;
   const dayCache = new Map<string, unknown[]>();
@@ -39,7 +64,7 @@ export async function syncDartsResults(db: SupabaseClient<Database>) {
   };
 
   // One bulk call per match day; statistics only for newly finished matches.
-  for (const m of pending ?? []) {
+  for (const m of toCheck) {
     try {
       const linked = m.external_event_id?.startsWith("datasportsapi:") ? m.external_event_id.slice(14) : null;
       const a = playerKey(m.player_a), b = playerKey(m.player_b);
@@ -69,7 +94,7 @@ export async function syncDartsResults(db: SupabaseClient<Database>) {
       graded++;
     } catch (e) { errors.push(e instanceof Error ? e.message : "error"); if (/HTTP 429/.test(String(e))) break; }
   }
-  const summary = { checked: pending?.length ?? 0, graded, rate_limit_remaining: remaining, message: errors.length ? `${errors.length} lookups failed (${errors[0]})` : null };
+  const summary = { checked: pending?.length ?? 0, graded, rate_limit_remaining: remaining, message: !budgetOk ? "Daily provider budget reached; will retry tomorrow." : errors.length ? `${errors.length} lookups failed (${errors[0]})` : null };
   await db.from("api_usage_log").insert({ job: "results", calls, rate_limit_remaining: remaining });
   await db.from("results_sync_runs").insert({ ...summary, raw_stats_sample: (sample ?? null) as never });
   return summary;
