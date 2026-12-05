@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseLiveFixture, provisionalPoints, shouldPoll, throttleMode } from "./live-sync";
+import { isInLiveWindow, LIVE_POLL_MIN_GAP_MINUTES, LIVE_WINDOW_HOURS, parseLiveFixture, provisionalPoints, shouldPoll, throttleMode } from "./live-sync";
 
 describe("rate-limit guard", () => {
   it("slows below 50 remaining", () => expect(throttleMode(49)).toBe("slow"));
@@ -10,6 +10,15 @@ describe("rate-limit guard", () => {
     expect(shouldPoll("slow", 10)).toBe(true);
   });
   it("paused never polls live", () => expect(shouldPoll("paused", 60)).toBe(false));
+});
+
+describe("live window", () => {
+  const now = new Date("2026-12-11T20:00:00Z");
+  it("a match that started an hour ago is in play", () => expect(isInLiveWindow("2026-12-11T19:00:00Z", now)).toBe(true));
+  it("a match that has not started yet is not in play", () => expect(isInLiveWindow("2026-12-11T21:00:00Z", now)).toBe(false));
+  it(`a match that started more than ${LIVE_WINDOW_HOURS} hours ago is stale`, () =>
+    expect(isInLiveWindow("2026-12-11T15:00:00Z", now)).toBe(false));
+  it("polls at most every 15 minutes", () => expect(LIVE_POLL_MIN_GAP_MINUTES).toBe(15));
 });
 
 describe("provisional points", () => {
