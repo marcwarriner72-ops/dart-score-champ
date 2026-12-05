@@ -98,6 +98,7 @@ export type Database = {
           score_b: number | null
           session: string | null
           starts_at: string
+          starts_at_manual: boolean
           status: string
           total_180s: number | null
           tournament: string | null
@@ -119,6 +120,7 @@ export type Database = {
           score_b?: number | null
           session?: string | null
           starts_at: string
+          starts_at_manual?: boolean
           status?: string
           total_180s?: number | null
           tournament?: string | null
@@ -140,6 +142,7 @@ export type Database = {
           score_b?: number | null
           session?: string | null
           starts_at?: string
+          starts_at_manual?: boolean
           status?: string
           total_180s?: number | null
           tournament?: string | null
