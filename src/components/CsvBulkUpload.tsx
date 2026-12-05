@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import Papa from "papaparse";
 import { useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, FileUp, Loader2, XCircle } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { upsertManualFixtures } from "@/lib/manual-fixtures.functions";
 import { guessCountry } from "@/lib/league";
 import { tournamentFormat, type FixtureFormat } from "@/lib/fixture-format";
 import { Button } from "@/components/ui/button";
@@ -111,6 +112,7 @@ export function parseFixtureCsv(text: string, defaults: CsvDefaults = {}) {
 
 export function CsvBulkUpload() {
   const queryClient = useQueryClient();
+  const upsert = useServerFn(upsertManualFixtures);
   const inputRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -131,12 +133,17 @@ export function CsvBulkUpload() {
         setStatus({ ok: false, messages: errors.slice(0, 8) });
         return;
       }
-      const { error } = await supabase.from("matches").insert(rows);
-      if (error) throw error;
+      // Route through the same upsert as the provider sync (matched by
+      // UTC date + player pair), instead of a plain insert: re-uploading
+      // the same CSV updates the existing rows instead of duplicating
+      // them. CSV times are human-supplied, so they are marked manual
+      // and the provider sync can never overwrite them afterwards.
+      const result = await upsert({ data: rows.map((r) => ({ ...r, starts_at_manual: true })) });
+      const summary = `${result.added} added · ${result.updated} updated · ${result.unchanged} already there · ${result.skipped} skipped`;
       setStatus({
         ok: true,
         messages: [
-          `Successfully loaded ${rows.length} fixture${rows.length === 1 ? "" : "s"} into the table`,
+          `Successfully loaded ${rows.length} fixture${rows.length === 1 ? "" : "s"} into the table — ${summary}`,
           ...errors.slice(0, 5),
         ],
       });
