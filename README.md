@@ -26,6 +26,34 @@ This project was built with [Lovable](https://lovable.dev).
 
 **Live app**: https://dart-score-champ.lovable.app
 
+## Fixture sync (how fixtures and results get in)
+
+Fixtures come from DataSportAPI (fixtures + results/180s) and from the
+PDC calendar ICS feed — an admin should not have to type them in by hand.
+
+- **Lookahead:** the fixture sync pulls today plus the next 29 days, so a
+  whole tournament draw (e.g. the World Championship, 11 Dec 2026 – 3 Jan
+  2027) comes in as soon as the provider names the players. Later rounds
+  only appear once winners are known and named — TBC / "winner of…"
+  pairings are skipped.
+- **Start times:** the provider only publishes the session start (e.g.
+  19:00 for a whole evening session). The sync staggers matches in
+  provider order (order of play) — 45 minutes per sets match, 30 per legs
+  match. These are estimates, not published PDC times.
+- **Protected times:** a start time set by hand (admin edit, Add a Match,
+  CSV upload) is flagged `matches.starts_at_manual` and the provider sync
+  will never overwrite it. Untick "Allow the fixture sync to change this
+  start time" in the admin edit form to clear the protection.
+- **No duplicates:** CSV upload and Add a Match go through the same
+  upsert as the provider sync (provider ID first, else UTC date + player
+  pair). Re-uploading a CSV updates the existing rows instead of
+  creating twins. Finished / scored rows are never overwritten.
+
+After pushing, check in Lovable that migration
+`drizzle/migrations/0013_protect_manual_start_times.sql` has been applied
+(`matches.starts_at_manual` exists) before using the admin edit form or
+CSV upload — those write the new column.
+
 ## Build with Lovable
 
 Continue developing this project in the [Lovable editor](https://lovable.dev/projects/24647d33-dca6-4894-b543-ba7a74b6dd6d).
