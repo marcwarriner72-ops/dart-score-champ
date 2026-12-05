@@ -26,6 +26,7 @@ import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedResultsRouteImport } from './routes/_authenticated/results'
 import { Route as AuthenticatedRulesRouteImport } from './routes/_authenticated/rules'
 import { Route as ApiPublicDailySyncRouteImport } from './routes/api/public/daily-sync'
+import { Route as ApiPublicSendRemindersRouteImport } from './routes/api/public/send-reminders'
 import { Route as ApiPublicSyncDartsFixturesRouteImport } from './routes/api/public/sync-darts-fixtures'
 import { Route as ApiPublicSyncDartsResultsRouteImport } from './routes/api/public/sync-darts-results'
 import { Route as ApiPublicSyncLiveDartsRouteImport } from './routes/api/public/sync-live-darts'
@@ -116,6 +117,11 @@ const ApiPublicDailySyncRoute = ApiPublicDailySyncRouteImport.update({
   path: '/api/public/daily-sync',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicSendRemindersRoute = ApiPublicSendRemindersRouteImport.update({
+  id: '/api/public/send-reminders',
+  path: '/api/public/send-reminders',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicSyncDartsFixturesRoute =
   ApiPublicSyncDartsFixturesRouteImport.update({
     id: '/api/public/sync-darts-fixtures',
@@ -151,6 +157,7 @@ export interface FileRoutesByFullPath {
   '/results': typeof AuthenticatedResultsRoute
   '/rules': typeof AuthenticatedRulesRoute
   '/api/public/daily-sync': typeof ApiPublicDailySyncRoute
+  '/api/public/send-reminders': typeof ApiPublicSendRemindersRoute
   '/api/public/sync-darts-fixtures': typeof ApiPublicSyncDartsFixturesRoute
   '/api/public/sync-darts-results': typeof ApiPublicSyncDartsResultsRoute
   '/api/public/sync-live-darts': typeof ApiPublicSyncLiveDartsRoute
@@ -172,6 +179,7 @@ export interface FileRoutesByTo {
   '/results': typeof AuthenticatedResultsRoute
   '/rules': typeof AuthenticatedRulesRoute
   '/api/public/daily-sync': typeof ApiPublicDailySyncRoute
+  '/api/public/send-reminders': typeof ApiPublicSendRemindersRoute
   '/api/public/sync-darts-fixtures': typeof ApiPublicSyncDartsFixturesRoute
   '/api/public/sync-darts-results': typeof ApiPublicSyncDartsResultsRoute
   '/api/public/sync-live-darts': typeof ApiPublicSyncLiveDartsRoute
@@ -195,6 +203,7 @@ export interface FileRoutesById {
   '/_authenticated/results': typeof AuthenticatedResultsRoute
   '/_authenticated/rules': typeof AuthenticatedRulesRoute
   '/api/public/daily-sync': typeof ApiPublicDailySyncRoute
+  '/api/public/send-reminders': typeof ApiPublicSendRemindersRoute
   '/api/public/sync-darts-fixtures': typeof ApiPublicSyncDartsFixturesRoute
   '/api/public/sync-darts-results': typeof ApiPublicSyncDartsResultsRoute
   '/api/public/sync-live-darts': typeof ApiPublicSyncLiveDartsRoute
@@ -218,6 +227,7 @@ export interface FileRouteTypes {
     | '/results'
     | '/rules'
     | '/api/public/daily-sync'
+    | '/api/public/send-reminders'
     | '/api/public/sync-darts-fixtures'
     | '/api/public/sync-darts-results'
     | '/api/public/sync-live-darts'
@@ -239,6 +249,7 @@ export interface FileRouteTypes {
     | '/results'
     | '/rules'
     | '/api/public/daily-sync'
+    | '/api/public/send-reminders'
     | '/api/public/sync-darts-fixtures'
     | '/api/public/sync-darts-results'
     | '/api/public/sync-live-darts'
@@ -261,6 +272,7 @@ export interface FileRouteTypes {
     | '/_authenticated/results'
     | '/_authenticated/rules'
     | '/api/public/daily-sync'
+    | '/api/public/send-reminders'
     | '/api/public/sync-darts-fixtures'
     | '/api/public/sync-darts-results'
     | '/api/public/sync-live-darts'
@@ -273,6 +285,7 @@ export interface RootRouteChildren {
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   ApiPublicDailySyncRoute: typeof ApiPublicDailySyncRoute
+  ApiPublicSendRemindersRoute: typeof ApiPublicSendRemindersRoute
   ApiPublicSyncDartsFixturesRoute: typeof ApiPublicSyncDartsFixturesRoute
   ApiPublicSyncDartsResultsRoute: typeof ApiPublicSyncDartsResultsRoute
   ApiPublicSyncLiveDartsRoute: typeof ApiPublicSyncLiveDartsRoute
@@ -399,6 +412,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicDailySyncRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/send-reminders': {
+      id: '/api/public/send-reminders'
+      path: '/api/public/send-reminders'
+      fullPath: '/api/public/send-reminders'
+      preLoaderRoute: typeof ApiPublicSendRemindersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/sync-darts-fixtures': {
       id: '/api/public/sync-darts-fixtures'
       path: '/api/public/sync-darts-fixtures'
@@ -461,6 +481,7 @@ const rootRouteChildren: RootRouteChildren = {
   ForgotPasswordRoute: ForgotPasswordRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   ApiPublicDailySyncRoute: ApiPublicDailySyncRoute,
+  ApiPublicSendRemindersRoute: ApiPublicSendRemindersRoute,
   ApiPublicSyncDartsFixturesRoute: ApiPublicSyncDartsFixturesRoute,
   ApiPublicSyncDartsResultsRoute: ApiPublicSyncDartsResultsRoute,
   ApiPublicSyncLiveDartsRoute: ApiPublicSyncLiveDartsRoute,
