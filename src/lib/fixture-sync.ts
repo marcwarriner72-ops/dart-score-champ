@@ -1,7 +1,34 @@
 import { z } from "zod";
 import { tournamentFormat } from "./fixture-format";
 
-export const FIXTURE_LOOKAHEAD_DAYS = 7;
+/**
+ * How far ahead the fixture sync looks when it pulls from DataSportAPI.
+ * 30 days covers a whole tournament draw (e.g. the World Championship runs
+ * 11 Dec 2026 – 3 Jan 2027, 24 days), so later rounds are picked up as soon
+ * as the provider names the players instead of trickling in day by day.
+ * Quota cost: one bulk day-feed call per date in the window, per run
+ * (usually one page per date), so ~30 calls per run, ~120/day at the
+ * 6-hourly cadence — a small fraction of a paid plan's allowance, and
+ * far cheaper than the old per-match calls that burned the quota in
+ * Nov 2026. Later rounds still only appear once the provider lists named
+ * players (TBC / "winner of…" pairings are dropped by mapFixture below).
+ */
+export const FIXTURE_LOOKAHEAD_DAYS = 30;
+
+/**
+ * Estimated stagger between matches in the same session, in minutes.
+ * DataSportAPI only publishes the session start time (e.g. 19:00 for the
+ * whole evening session), so every match in a session would otherwise
+ * inherit the same start time and lock at the same moment. These are
+ * estimates, not verified PDC times — a sets match (best of 5+ sets)
+ * typically takes ~45 minutes, a legs match ~30. The daily ICS sync
+ * already staggers by 25 minutes; the longer stagger here errs on the
+ * side of keeping predictions open until a match really starts, rather
+ * than locking a match that has not thrown off yet. An admin-corrected
+ * start time (starts_at_manual) always wins over a staggered estimate.
+ */
+export const SETS_MATCH_STAGGER_MINUTES = 45;
+export const LEGS_MATCH_STAGGER_MINUTES = 30;
 const named = z.object({ name: z.string().max(200) });
 const fixtureSchema = z.object({
   id: z.number().int().positive(),
@@ -22,7 +49,35 @@ export type SyncFixture = {
   player_a: string; player_b: string; tournament: string; round: string | null;
   starts_at: string; format: "legs" | "sets"; country: string | null;
   session: string; external_event_id: string;
+  /**
+   * True when a human supplied the start time (admin edit, Add a Match,
+   * CSV upload). The sync RPC must never overwrite the start time of such
+   * a fixture with a provider time. False/undefined for provider fixtures.
+   */
+  starts_at_manual?: boolean;
 };
+
+/**
+ * Spread fixtures that share one provider session start across the session,
+ * in provider order (order of play). The provider only gives the session
+ * start, so without this every match in an evening session would be
+ * stamped 19:00 and lock at 19:00. Matches are staggered cumulatively:
+ * each match starts after the estimated length of the matches before it
+ * in the same session. Single-match sessions are untouched.
+ * NOTE: these are estimated times, not the PDC's published per-match
+ * times — see SETS_MATCH_STAGGER_MINUTES / LEGS_MATCH_STAGGER_MINUTES.
+ */
+export function staggerSessionStarts(fixtures: SyncFixture[]): SyncFixture[] {
+  const offsetBySession = new Map<string, number>();
+  return fixtures.map((f) => {
+    const sessionKey = `${f.starts_at}|${f.session}|${f.tournament}`;
+    const offset = offsetBySession.get(sessionKey) ?? 0;
+    const length = f.format === "sets" ? SETS_MATCH_STAGGER_MINUTES : LEGS_MATCH_STAGGER_MINUTES;
+    offsetBySession.set(sessionKey, offset + length);
+    if (offset === 0) return f;
+    return { ...f, starts_at: new Date(new Date(f.starts_at).getTime() + offset * 60000).toISOString() };
+  });
+}
 
 export const playerKey = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
