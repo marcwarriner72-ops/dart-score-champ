@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ChevronDown, Pencil, RotateCcw, Trash2, Unlock, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useServerFn } from "@tanstack/react-start";
+import { upsertManualFixtures } from "@/lib/manual-fixtures.functions";
 import { CsvBulkUpload } from "@/components/CsvBulkUpload";
 import { tournamentFormat } from "@/lib/fixture-format";
 import { ForceSync } from "@/components/ForceSync";
@@ -400,6 +402,7 @@ function AdminManager({ currentUserId }: { currentUserId: string | undefined }) 
 
 function NewMatchForm() {
   const queryClient = useQueryClient();
+  const upsert = useServerFn(upsertManualFixtures);
   const [playerA, setPlayerA] = useState("");
   const [playerB, setPlayerB] = useState("");
   const [tournament, setTournament] = useState("");
@@ -423,21 +426,34 @@ function NewMatchForm() {
     mutationFn: async () => {
       if (!playerA.trim() || !playerB.trim()) throw new Error("Both players are required");
       if (!startsAt) throw new Error("Pick a date and time");
-      const { error } = await supabase.from("matches").insert({
-        player_a: playerA.trim(),
-        player_b: playerB.trim(),
-        tournament: tournament.trim() || null,
-        starts_at: new Date(startsAt).toISOString(),
-        format,
-        country,
-        session: session.trim() || null,
-        round: round.trim() || null,
-        match_label: label.trim() || null,
+      // Same upsert as the provider sync (matched by UTC date + player
+      // pair): adding a match the sync already added updates it instead
+      // of creating a duplicate. A hand-typed time is marked manual so
+      // the sync can never overwrite it afterwards.
+      const result = await upsert({
+        data: [{
+          player_a: playerA.trim(),
+          player_b: playerB.trim(),
+          tournament: tournament.trim() || null,
+          starts_at: new Date(startsAt).toISOString(),
+          format,
+          country,
+          session: session.trim() || null,
+          round: round.trim() || null,
+          match_label: label.trim() || null,
+          starts_at_manual: true,
+        }],
       });
-      if (error) throw error;
+      return result;
     },
-    onSuccess: () => {
-      toast.success("Match added");
+    onSuccess: (result) => {
+      toast.success(
+        result.added > 0
+          ? "Match added"
+          : result.updated > 0
+            ? "That fixture was already there — updated it instead of duplicating it"
+            : "That fixture already exists and was left alone",
+      );
       setSession("");
       setRound("");
       setLabel("");
@@ -540,6 +556,13 @@ function ResultForm({ match }: { match: Match }) {
   const [session, setSession] = useState(match.session ?? "");
   const [round, setRound] = useState(match.round ?? "");
   const [mlabel, setMlabel] = useState(match.match_label ?? "");
+  /**
+   * Whether the fixture sync may change this start time. Saving details
+   * here marks the time as hand-corrected (starts_at_manual) unless the
+   * admin ticks this box — a corrected time is then protected from being
+   * overwritten by the next provider sync.
+   */
+  const [allowSyncTime, setAllowSyncTime] = useState(!match.starts_at_manual);
   const [confirmResult, setConfirmResult] = useState(false);
   const [confirmDetails, setConfirmDetails] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -595,6 +618,9 @@ function ResultForm({ match }: { match: Match }) {
           session: session.trim() || null,
           round: round.trim() || null,
           match_label: mlabel.trim() || null,
+          // Hand-edited times are protected from the provider sync unless
+          // the admin explicitly allows the sync to change them.
+          starts_at_manual: !allowSyncTime,
         })
         .eq("id", match.id);
       if (error) throw error;
@@ -753,6 +779,18 @@ function ResultForm({ match }: { match: Match }) {
               value={startsAt}
               onChange={(e) => setStartsAt(e.target.value)}
             />
+            <label className="flex items-start gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={allowSyncTime}
+                onChange={(e) => setAllowSyncTime(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Allow the fixture sync to change this start time. Unticked, this time is
+                protected and the sync will leave it alone.
+              </span>
+            </label>
           </div>
           <div className="flex gap-2">
             <Button
@@ -763,6 +801,7 @@ function ResultForm({ match }: { match: Match }) {
                 setPlayerB(match.player_b);
                 setTournament(match.tournament ?? "");
                 setStartsAt(toLocalInput(match.starts_at));
+                setAllowSyncTime(!match.starts_at_manual);
                 setEditing(false);
               }}
             >
