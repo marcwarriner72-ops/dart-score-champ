@@ -23,7 +23,7 @@ const Ring = ({ on, children, className = "" }: { on: boolean; children: ReactNo
 );
 
 const Toast = ({ on }: { on: boolean }) => (
-  <div className={`absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground shadow transition-all duration-500 ${on ? "translate-y-0 opacity-100" : "-translate-y-4 opacity-0"}`}>✓ Predictions saved</div>
+  <div className={`absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground shadow transition-all duration-500 ${on ? "translate-y-0 opacity-100" : "-translate-y-4 opacity-0"}`}>✓ Prediction confirmed</div>
 );
 
 const chapters: Chapter[] = [
@@ -53,26 +53,54 @@ const chapters: Chapter[] = [
   {
     title: "Predicting Scores & 180s",
     short: "Predict",
-    captions: ["Open an upcoming Grand Slam fixture — Best of 31 legs.", "Enter your leg score (16–13) and total 180s (14).", "Tap Save Predictions — a green toast confirms it."],
+    captions: [
+      "Tap a player name to pick your winner — here, Luke Littler.",
+      "Enter the leg score (16–13) and total 180s (14). Sets work the same — enter sets, e.g. 3–1.",
+      "Check the confirm box, then tap Confirm.",
+      "Saved — the “Prediction confirmed” toast appears.",
+    ],
     Stage: ({ t }) => {
-      const s = t < 0.33 ? 0 : t < 0.66 ? 1 : 2;
+      // Four beats: 0 pick winner, 1 score + 180s, 2 confirm dialog, 3 saved.
+      const s = t < 0.25 ? 0 : t < 0.5 ? 1 : t < 0.75 ? 2 : 3;
+      const picked = s >= 0;
       return (
         <div className="relative h-full p-4">
-          <Toast on={t > 0.75} />
+          <Toast on={t > 0.85} />
           <div className="border-2 border-border bg-card p-3">
             <p className="text-[10px] font-bold uppercase text-accent">Grand Slam of Darts · Best of 31 legs</p>
+            <p className="mt-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">Tap your winner, then enter the score</p>
             <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center text-sm font-bold">
-              <span>Luke Littler</span><span className="text-muted-foreground">v</span><span>Luke Humphries</span>
+              <Ring on={s === 0}>
+                <span className={`block rounded-xl border px-1 py-2 ${picked ? "border-primary bg-primary/10" : "border-border bg-secondary"}`}>
+                  Luke Littler{picked ? <span className="block text-[9px] font-semibold uppercase tracking-widest text-primary">· Winner</span> : null}
+                </span>
+              </Ring>
+              <span className="text-muted-foreground">v</span>
+              <span className="block rounded-xl border border-border bg-secondary px-1 py-2">Luke Humphries</span>
             </div>
             <Ring on={s === 1} className="mt-3">
               <div className="grid grid-cols-2 gap-2">
                 {[s >= 1 ? "16" : "–", s >= 1 ? "13" : "–"].map((v, i) => <div key={i} className="border-2 border-border bg-secondary py-2 text-center font-display text-2xl tabular-nums">{v}</div>)}
               </div>
-              <div className="mt-2 flex items-center justify-between border-2 border-border bg-secondary px-3 py-1.5 text-sm"><span>Total 180s</span><span className="font-display text-xl tabular-nums">{s >= 1 ? 14 : "–"}</span></div>
+              <div className="mt-2 flex items-center justify-between border-2 border-border bg-secondary px-3 py-1.5 text-sm">
+                <span>Total 180s</span>
+                <span className="flex items-center gap-2"><span className="rounded border border-border px-1.5 font-bold">−</span><span className="font-display text-xl tabular-nums">{s >= 1 ? 14 : "–"}</span><span className="rounded border border-border px-1.5 font-bold">+</span></span>
+              </div>
+              <p className="mt-1.5 text-[10px] text-muted-foreground">Sets? Same steps — pick the winner, enter sets (e.g. 3–1), then 180s.</p>
             </Ring>
-            <Ring on={s === 2} className="mt-3"><div className="bg-primary py-2 text-center text-sm font-bold uppercase text-primary-foreground">Save Predictions</div></Ring>
+            <Ring on={s === 2} className="mt-3"><div className="bg-primary py-2 text-center text-sm font-bold uppercase text-primary-foreground">Lock in prediction</div></Ring>
           </div>
-          <Cursor x={s === 2 ? 50 : s === 1 ? 30 : 50} y={s === 2 ? 78 : s === 1 ? 42 : 25} click={t > 0.66 && t < 0.78} />
+          {s === 2 && (
+            <div className="absolute inset-x-6 top-16 z-10 rounded-xl border-2 border-border bg-card p-3 shadow-2xl">
+              <p className="font-display text-sm font-bold uppercase">Confirm prediction</p>
+              <p className="mt-1 text-xs leading-snug">Littler to win 16–13 in legs (Littler vs Humphries), with 14 × 180s. You can still edit this until the match starts.</p>
+              <div className="mt-2 flex justify-end gap-2">
+                <span className="rounded border border-border px-2 py-1 text-xs font-bold">Back</span>
+                <Ring on><span className="rounded bg-primary px-2 py-1 text-xs font-bold text-primary-foreground">Confirm</span></Ring>
+              </div>
+            </div>
+          )}
+          <Cursor x={s === 0 ? 28 : s === 1 ? 30 : s === 2 ? 72 : 50} y={s === 0 ? 28 : s === 1 ? 55 : s === 2 ? 62 : 82} click={(t > 0.1 && t < 0.25) || (t > 0.5 && t < 0.75)} />
         </div>
       );
     },
@@ -80,7 +108,7 @@ const chapters: Chapter[] = [
   {
     title: "Lock Deadlines & Editing",
     short: "Locks",
-    captions: ["Change your scores and 180s as often as you like…", "…right up until the countdown reaches 00:00.", "At start time a padlock locks the fixture automatically."],
+    captions: ["Saved? Tap “✓ Saved — tap to update” to change your scores and 180s…", "…as often as you like, right up until the countdown reaches 00:00.", "At start time a padlock locks the fixture automatically."],
     Stage: ({ t }) => {
       const secs = Math.max(0, Math.round(10 - t * 15));
       const locked = secs === 0;
@@ -94,6 +122,9 @@ const chapters: Chapter[] = [
             <div className="mt-3 grid grid-cols-2 gap-2">
               {[t < 0.2 ? "16" : "15", t < 0.2 ? "13" : "16"].map((v, i) => <div key={i} className={`border-2 border-border py-2 text-center font-display text-2xl tabular-nums ${locked ? "opacity-50" : "bg-secondary"}`}>{v}</div>)}
             </div>
+            <Ring on={!locked && t < 0.33} className="mt-3">
+              <div className="bg-emerald-600 py-2 text-center text-sm font-bold uppercase text-slate-950">✓ Saved — tap to update</div>
+            </Ring>
             <div className={`mt-3 flex items-center justify-center gap-2 py-2 text-sm font-bold uppercase transition-all duration-500 ${locked ? "scale-100 bg-secondary opacity-100" : "scale-75 opacity-0"}`}>
               <Lock className="size-4" /> Locked
             </div>
@@ -128,7 +159,7 @@ const chapters: Chapter[] = [
   {
     title: "Points, 180s Bonuses & Tiebreakers",
     short: "Points",
-    captions: ["Correct winner = 1 pt. Exact leg score = 3 pts.", "Exact number of 180s = +5 bonus points.", "Ties: most exact scores, then closest 180s."],
+    captions: ["Correct winner = 1 pt. Exact leg score = 3 pts.", "Exact number of 180s = +5 bonus points.", "Ties: most exact scores, then most wins, then a coin toss."],
     Stage: ({ t }) => {
       const s = t < 0.33 ? 0 : t < 0.66 ? 1 : 2;
       const rows = [["Correct winner", "+1"], ["Exact leg score", "+3"], ["Exact 180s", "+5"]];
@@ -142,7 +173,7 @@ const chapters: Chapter[] = [
           <Ring on={s === 2}>
             <div className={`border-2 border-gold/60 bg-secondary px-3 py-2 text-xs transition-opacity ${s === 2 ? "opacity-100" : "opacity-40"}`}>
               <p className="font-bold uppercase text-gold">Tiebreakers</p>
-              <p>1. Most exact scores · 2. Closest 180s</p>
+              <p>1. Most exact scores · 2. Most wins · 3. Coin toss</p>
             </div>
           </Ring>
         </div>
@@ -223,7 +254,7 @@ export function HowToPlayGuide({ compact = false, open: openProp, onOpenChange }
   const t = elapsed / SCENE_MS;
   const total = (ch + t) / chapters.length;
   const chapter = chapters[ch]!;
-  const caption = chapter.captions[Math.min(2, Math.floor(t * 3))];
+  const caption = chapter.captions[Math.min(chapter.captions.length - 1, Math.floor(t * chapter.captions.length))];
   const ended = ch === chapters.length - 1 && elapsed >= SCENE_MS;
 
   return (
