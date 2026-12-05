@@ -23,6 +23,7 @@ export type Database = {
           mode: string | null
           rate_limit_remaining: number | null
         }
+        ComputedFields: never
         Insert: {
           calls?: number
           id?: string
@@ -54,6 +55,7 @@ export type Database = {
           updated_at: string
           url: string | null
         }
+        ComputedFields: never
         Insert: {
           all_day?: boolean
           description?: string | null
@@ -98,11 +100,11 @@ export type Database = {
           score_b: number | null
           session: string | null
           starts_at: string
-          starts_at_manual: boolean
           status: string
           total_180s: number | null
           tournament: string | null
         }
+        ComputedFields: never
         Insert: {
           archived?: boolean
           country?: string | null
@@ -120,7 +122,6 @@ export type Database = {
           score_b?: number | null
           session?: string | null
           starts_at: string
-          starts_at_manual?: boolean
           status?: string
           total_180s?: number | null
           tournament?: string | null
@@ -142,7 +143,6 @@ export type Database = {
           score_b?: number | null
           session?: string | null
           starts_at?: string
-          starts_at_manual?: boolean
           status?: string
           total_180s?: number | null
           tournament?: string | null
@@ -157,6 +157,7 @@ export type Database = {
           message_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           emoji: string
@@ -189,6 +190,7 @@ export type Database = {
           image_path: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content?: string
           created_at?: string
@@ -211,6 +213,7 @@ export type Database = {
           id: string
           message: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -233,6 +236,7 @@ export type Database = {
           player_id: string
           wiki_title: string | null
         }
+        ComputedFields: never
         Insert: {
           country_code?: string | null
           created_at?: string
@@ -265,6 +269,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           guess_180s?: number | null
@@ -310,6 +315,7 @@ export type Database = {
           is_active: boolean
           walk_on_song: string | null
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           bio?: string | null
@@ -342,6 +348,7 @@ export type Database = {
           id: string
           message: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -360,6 +367,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           enabled?: boolean
           updated_at?: string
@@ -382,6 +390,7 @@ export type Database = {
           rate_limit_remaining: number | null
           raw_stats_sample: Json | null
         }
+        ComputedFields: never
         Insert: {
           checked?: number
           graded?: number
@@ -408,6 +417,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -430,6 +440,7 @@ export type Database = {
           predictions_made: number | null
           user_id: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       tournament_leaderboard: {
@@ -441,6 +452,7 @@ export type Database = {
           tournament: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       tournaments: {
@@ -452,6 +464,7 @@ export type Database = {
           match_count: number | null
           tournament: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
     }
