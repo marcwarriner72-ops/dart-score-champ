@@ -22,6 +22,11 @@ export type Match = {
   match_label?: string | null;
   /** Set when an admin archives & resets the competition. */
   archived?: boolean;
+  /**
+   * True when a human supplied the start time (admin edit, Add a Match,
+   * CSV upload). The fixture sync never overwrites such a start time.
+   */
+  starts_at_manual?: boolean;
 };
 
 /** Preset PDC World Series events offered in the admin tournament dropdown. */
