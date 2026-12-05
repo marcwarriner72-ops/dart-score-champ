@@ -5,6 +5,14 @@ import { Bell, BellOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/league";
+import {
+  getPushSubscription,
+  getVapidPublicKey,
+  pushSupported,
+  subscribeForPush,
+  unsubscribeFromPush,
+} from "@/lib/web-push";
+import { deletePushSubscription, savePushSubscription } from "@/lib/push-subscriptions.functions";
 
 export const PUSH_PRESETS = [
   "📢 New fixtures are LIVE! Get your predictions in.",
@@ -28,7 +36,19 @@ function useOptIn() {
   });
 }
 
-/** Opt-in toggle shown in My Profile & Settings. */
+/**
+ * Opt-in toggle shown in My Profile & Settings.
+ *
+ * Switching on creates a real Web Push subscription on this device
+ * (service worker + VAPID) and saves it on the server, so the
+ * missing-predictions nudge can reach the player even when the app is
+ * closed. Switching off removes the subscription on the device and
+ * deletes every stored subscription for the player.
+ *
+ * If this browser cannot do Web Push (unsupported browser, or the app's
+ * push keys have not been added yet) the toggle falls back to the old
+ * local-only opt-in — reminders still fire while the app is open.
+ */
 export function useNudgeSettings() {
   const qc = useQueryClient();
   const { data: user } = useSession();
@@ -36,7 +56,33 @@ export function useNudgeSettings() {
   const toggle = useMutation({
     mutationFn: async (next: boolean) => {
       if (!user) throw new Error("Please sign in to change Nudge reminders");
-      if (next && typeof Notification !== "undefined" && Notification.permission === "default") await Notification.requestPermission();
+      if (next) {
+        if (pushSupported() && getVapidPublicKey()) {
+          // Real push: subscribe this device, then save the subscription.
+          // Any failure here is a real error — the toggle stays off.
+          const subscription = await subscribeForPush();
+          await savePushSubscription(subscription);
+        } else {
+          // No Web Push on this device yet: keep the local-only opt-in
+          // and say so plainly instead of pretending push works.
+          if (!pushSupported()) {
+            toast("This browser can't do push when the app is closed — you'll still get reminders while the app is open.");
+          } else {
+            toast("Push notifications aren't set up yet — you'll still get reminders while the app is open.");
+          }
+          if (typeof Notification !== "undefined" && Notification.permission === "default") await Notification.requestPermission();
+        }
+      } else {
+        // Switching off: remove this device's subscription and every
+        // stored subscription for the player. Best-effort on the device
+        // side — the server delete is what stops the nudges.
+        await unsubscribeFromPush();
+        try {
+          await deletePushSubscription();
+        } catch {
+          /* server rows already gone — the toggle still switches off */
+        }
+      }
       const { error } = await supabase.from("push_opt_ins").upsert({ user_id: user.id, enabled: next, updated_at: new Date().toISOString() });
       if (error) throw error;
       return next;
@@ -51,7 +97,7 @@ export function PushOptIn() {
   const { enabled, disabled, setEnabled } = useNudgeSettings();
   return (
     <div className="flex items-center justify-between gap-3 border border-border bg-card p-3">
-      <div className="min-w-0"><p className="text-sm font-bold">Nudge reminders</p><p className="text-xs text-muted-foreground">Get nudges from the admin when fixtures go live or the darts start soon.</p></div>
+      <div className="min-w-0"><p className="text-sm font-bold">Nudge reminders</p><p className="text-xs text-muted-foreground">Get a nudge 60 minutes before the darts start if you haven&apos;t predicted yet — even when the app is closed.</p></div>
       <Button variant={enabled ? "default" : "outline"} aria-pressed={enabled} disabled={disabled} onClick={() => setEnabled(!enabled)} className="shrink-0 gap-2">
         {enabled ? <Bell /> : <BellOff />}{enabled ? "On" : "Off"}
       </Button>
@@ -76,6 +122,29 @@ export function usePushListener() {
       if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Darts Predictor League", { body: latest.message });
     } catch { /* some mobile browsers only allow notifications from a service worker */ }
   }, [enabled, latest]);
+
+  // Players who opted in before Web Push existed have the flag but no
+  // subscription. If this device can do push and permission is already
+  // granted, subscribe silently once so they start getting real nudges
+  // without having to toggle off and on. Never prompts, never throws.
+  useEffect(() => {
+    if (!enabled || !pushSupported() || !getVapidPublicKey()) return;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const existing = await getPushSubscription();
+        if (existing || cancelled) return;
+        const subscription = await subscribeForPush();
+        if (!cancelled) await savePushSubscription(subscription);
+      } catch {
+        /* stays local-only until the player toggles — nothing breaks */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
 }
 
 /** Admin blast panel with the three preset alerts. */
