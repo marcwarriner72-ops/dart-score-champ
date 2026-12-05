@@ -8,5 +8,7 @@ export const forceFixtureSync = createServerFn({ method: "POST" })
     if (error || !isAdmin) throw new Error("Admins only");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { syncDartsFixtures } = await import("@/lib/fixture-sync.server");
-    return syncDartsFixtures(supabaseAdmin);
+    // An admin pressing the button forces the full routine (or sweep, if
+    // one is due) instead of the 2-date top-up a cron run would do.
+    return syncDartsFixtures(supabaseAdmin, new Date(), { force: true });
   });
