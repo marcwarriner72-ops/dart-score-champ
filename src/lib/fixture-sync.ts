@@ -6,14 +6,23 @@ import { tournamentFormat } from "./fixture-format";
  * 30 days covers a whole tournament draw (e.g. the World Championship runs
  * 11 Dec 2026 – 3 Jan 2027, 24 days), so later rounds are picked up as soon
  * as the provider names the players instead of trickling in day by day.
- * Quota cost: one bulk day-feed call per date in the window, per run
- * (usually one page per date), so ~30 calls per run, ~120/day at the
- * 6-hourly cadence — a small fraction of a paid plan's allowance, and
- * far cheaper than the old per-match calls that burned the quota in
- * Nov 2026. Later rounds still only appear once the provider lists named
+ *
+ * But 30 days is NOT fetched on every run: at ~1 bulk call per date,
+ * 30 calls per run × 4 runs a day = ~120/day, more than the Free plan's
+ * 100/day on its own — that is what hit the 429 on 5 Dec 2026. See
+ * selectFixtureDates below: the routine window is 7 days (7 calls), and
+ * the full 30-day sweep only runs when the far window is empty in the
+ * database (a new draw has been announced) and not swept in the last
+ * 48 hours. Later rounds still only appear once the provider lists named
  * players (TBC / "winner of…" pairings are dropped by mapFixture below).
  */
 export const FIXTURE_LOOKAHEAD_DAYS = 30;
+
+/** Routine window: today plus the next 6 days. Fetched once a day. */
+export const ROUTINE_LOOKAHEAD_DAYS = 7;
+
+/** A full sweep is worth paying for at most once every 48 hours. */
+export const SWEEP_MIN_GAP_HOURS = 48;
 
 /**
  * Estimated stagger between matches in the same session, in minutes.
@@ -134,7 +143,49 @@ export function mapFixture(raw: unknown, roster: string[], tournaments: string[]
     country: competition[2], session: hour < 17 ? "Afternoon" : "Evening", external_event_id: `datasportsapi:${f.id}` };
 }
 
-export function fixtureDates(now: Date) {
+function datesFrom(now: Date, days: number): string[] {
   const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return Array.from({ length: FIXTURE_LOOKAHEAD_DAYS }, (_, i) => new Date(midnight + i * 86400000).toISOString().slice(0, 10));
+  return Array.from({ length: days }, (_, i) => new Date(midnight + i * 86400000).toISOString().slice(0, 10));
+}
+
+/** Routine window: today plus the next 6 days. */
+export function fixtureDates(now: Date) {
+  return datesFrom(now, ROUTINE_LOOKAHEAD_DAYS);
+}
+
+/** Full sweep window: today plus the next 29 days. */
+export function fixtureSweepDates(now: Date) {
+  return datesFrom(now, FIXTURE_LOOKAHEAD_DAYS);
+}
+
+export type FixtureFetchMode = "routine" | "sweep";
+
+/**
+ * Decide which dates a fixture-sync run should fetch, without calling
+ * the provider. `datesWithUpcomingMatches` is the set of UTC dates the
+ * database already has upcoming matches on; `lastSweepAt` is when a
+ * full sweep last ran (null if never).
+ *
+ * A sweep is only worth its ~30 calls when the far window (days 8–30)
+ * is entirely empty in the database — a draw has been announced that
+ * we have not imported yet — and we have not swept in the last 48
+ * hours. In every other case the routine 7 days are enough: matches
+ * inside 7 days are picked up daily, and a draw announced for dates
+ * already covered by other matches in the far window is picked up
+ * once it comes inside the routine window.
+ */
+export function selectFixtureDates(
+  now: Date,
+  datesWithUpcomingMatches: string[],
+  lastSweepAt: Date | null,
+): { dates: string[]; mode: FixtureFetchMode } {
+  const routine = fixtureDates(now);
+  const sweep = fixtureSweepDates(now);
+  const farDates = sweep.slice(routine.length);
+  const known = new Set(datesWithUpcomingMatches);
+  const farHasAny = farDates.some((d) => known.has(d));
+  const sweptRecently =
+    lastSweepAt !== null && now.getTime() - lastSweepAt.getTime() < SWEEP_MIN_GAP_HOURS * 3600 * 1000;
+  if (!farHasAny && !sweptRecently) return { dates: sweep, mode: "sweep" };
+  return { dates: routine, mode: "routine" };
 }
