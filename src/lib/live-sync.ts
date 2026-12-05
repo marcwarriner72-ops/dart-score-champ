@@ -30,6 +30,28 @@ export function throttleMode(remaining: number | null): ThrottleMode {
   return "normal";
 }
 
+/** Live polling at most every 15 minutes, whatever the mode: the
+ * 3-minute cron would otherwise burn ~20 calls an hour, and a leg
+ * score barely changes faster than that. The leaderboard's live
+ * badge and provisional points still update — just 15 minutes apart.
+ */
+export const LIVE_POLL_MIN_GAP_MINUTES = 15;
+
+/**
+ * Longest a darts match plausibly stays in play. A sets match can run
+ * ~3 hours, so 4 hours covers even a long final; anything started
+ * longer ago that still is not finished is stale (postponed, or the
+ * provider missed it) and the results sync, not live polling, should
+ * pick it up.
+ */
+export const LIVE_WINDOW_HOURS = 4;
+
+/** True only while a match could actually be in play right now. */
+export function isInLiveWindow(startsAt: string, now = new Date(), windowHours = LIVE_WINDOW_HOURS): boolean {
+  const start = new Date(startsAt).getTime();
+  return start <= now.getTime() && now.getTime() <= start + windowHours * 3600 * 1000;
+}
+
 /** Whether a run should poll now, given the mode and minutes since the last live poll. */
 export function shouldPoll(mode: ThrottleMode, minutesSinceLast: number | null): boolean {
   if (mode === "paused") return false;
