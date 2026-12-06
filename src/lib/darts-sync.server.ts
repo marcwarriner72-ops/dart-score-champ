@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
+import { z } from "zod";
+import { fixtureKey } from "./fixture-sync";
 
 const FEED = "https://cswdarts.co.uk/darts-calendar.ics";
 
@@ -170,4 +172,222 @@ export async function runDailySync(db: SupabaseClient<Database>, now = new Date(
     if (error) throw new Error(`Fixture insert failed: ${error.message}`);
   }
   return { calendarEvents: rows.length, todaySessions: sessions.length, fixturesAdded: inserts.length };
+}
+
+// ---------------------------------------------------------------------------
+// Calendar import (admin fallback, button only — never scheduled).
+// Same ICS feed and parsers as the daily job above, but for a CHOSEN date
+// range instead of just today, and add-only: a fixture that already exists
+// (same UTC date + player pair, the same matching the sync RPC uses) is
+// never sent to the RPC, so this import can never change the start time
+// of an existing fixture — not an API time, not a hand-corrected time.
+// It makes NO DataSportAPI calls at all.
+// New fixtures go through the sync_darts_fixtures RPC (never a plain
+// insert) with starts_at_manual: false, so the API sync can still correct
+// their estimated times later, once it is working again.
+// The daily 06:00 job above is untouched and keeps its own behaviour.
+// ---------------------------------------------------------------------------
+
+/** Longest date range one calendar import may cover. */
+export const CALENDAR_IMPORT_MAX_DAYS = 31;
+
+/**
+ * Minutes between matches in the same calendar session. The calendar
+ * only publishes the session start, so matches are spread out from it —
+ * the same 25-minute stagger the daily job uses, so a session imported
+ * here gets the same times as one the daily job added. These are
+ * estimates, not verified PDC times.
+ */
+export const CALENDAR_SESSION_STAGGER_MINUTES = 25;
+
+export type CalendarImportFixture = {
+  player_a: string;
+  player_b: string;
+  tournament: string;
+  round: string | null;
+  session: string;
+  match_label: string;
+  starts_at: string;
+  format: "legs" | "sets";
+  country: string | null;
+  external_event_id: null;
+  starts_at_manual: false;
+};
+
+/** "YYYY-MM-DD" -> midnight at the start of that UTC date. Throws on a bad date. */
+function utcDate(dateStr: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!m) throw new Error("Pick a start and end date");
+  const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!));
+  if (isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== dateStr)
+    throw new Error("Pick a start and end date");
+  return d;
+}
+
+/**
+ * Validate the admin's chosen range. Returns [start, end) as UTC
+ * midnights, end exclusive (the day after the picked end date).
+ */
+export function validateCalendarRange(startDate: string, endDate: string) {
+  const start = utcDate(startDate);
+  const endDay = utcDate(endDate);
+  if (endDay < start) throw new Error("The end date is before the start date");
+  const days = (endDay.getTime() - start.getTime()) / 86400000 + 1;
+  if (days > CALENDAR_IMPORT_MAX_DAYS)
+    throw new Error(`Pick a range of ${CALENDAR_IMPORT_MAX_DAYS} days or less`);
+  return { start, end: new Date(endDay.getTime() + 86400000) };
+}
+
+/**
+ * Pure: turn parsed calendar events into candidate fixtures for a date
+ * range. All-day events and events outside the range are ignored;
+ * sessions whose description has no order of play yet contribute
+ * nothing (counted, so the admin can see why a day came back empty);
+ * fixtures that have already started are skipped — the RPC would
+ * reject a non-manual fixture in the past anyway.
+ * Duplicates inside the batch (same pair twice) collapse to one.
+ */
+export function buildCalendarFixtures(
+  events: IcsEvent[],
+  roster: string[],
+  rangeStart: Date,
+  rangeEnd: Date,
+  now = new Date(),
+): {
+  fixtures: CalendarImportFixture[];
+  sessions: number;
+  sessionsWithoutOrderOfPlay: number;
+  pastSkipped: number;
+} {
+  const byNorm = new Map(roster.map((n) => [norm(n), n]));
+  const fix = (n: string) => byNorm.get(norm(n)) ?? n;
+  const fixtures: CalendarImportFixture[] = [];
+  const seen = new Set<string>();
+  let sessions = 0;
+  let sessionsWithoutOrderOfPlay = 0;
+  let pastSkipped = 0;
+  const inRange = events
+    .filter((e) => !e.allDay && e.start >= rangeStart && e.start < rangeEnd)
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
+  for (const s of inRange) {
+    const { tournament, round } = splitSummary(s.summary);
+    const pairs = parseOrderOfPlay(s.description);
+    if (pairs.length === 0) {
+      sessionsWithoutOrderOfPlay++;
+      continue;
+    }
+    sessions++;
+    const londonHour = Number(
+      new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Europe/London" }).format(s.start),
+    );
+    const session = londonHour < 17 ? "Afternoon" : "Evening";
+    pairs.forEach(([a, b], i) => {
+      const startsAt = new Date(s.start.getTime() + i * CALENDAR_SESSION_STAGGER_MINUTES * 60000);
+      if (startsAt <= now) {
+        pastSkipped++;
+        return;
+      }
+      const candidate: CalendarImportFixture = {
+        player_a: fix(a),
+        player_b: fix(b),
+        tournament,
+        round,
+        session,
+        match_label: `Match ${i + 1}`,
+        starts_at: startsAt.toISOString(),
+        format: formatFor(tournament, s.description),
+        country: countryFor(s.location),
+        external_event_id: null,
+        starts_at_manual: false,
+      };
+      // Same matching as the RPC (UTC date + player pair): a pair listed
+      // twice in one session only goes in once.
+      const key = fixtureKey(candidate);
+      if (seen.has(key)) return;
+      seen.add(key);
+      fixtures.push(candidate);
+    });
+  }
+  return { fixtures, sessions, sessionsWithoutOrderOfPlay, pastSkipped };
+}
+
+/**
+ * Pure: split candidate fixtures into the ones missing from the
+ * database and the ones already there (same UTC date + player pair,
+ * whatever time the existing row has — including a hand-corrected
+ * one). Only the missing ones are ever sent to the RPC, which is
+ * what makes the import add-only: no existing start time can change.
+ */
+export function splitMissingFixtures(
+  candidates: CalendarImportFixture[],
+  existing: { player_a: string; player_b: string; starts_at: string }[],
+): { missing: CalendarImportFixture[]; alreadyThere: number } {
+  const seen = new Set(existing.map((m) => fixtureKey(m)));
+  const missing: CalendarImportFixture[] = [];
+  let alreadyThere = 0;
+  for (const f of candidates) {
+    const key = fixtureKey(f);
+    if (seen.has(key)) {
+      alreadyThere++;
+      continue;
+    }
+    seen.add(key);
+    missing.push(f);
+  }
+  return { missing, alreadyThere };
+}
+
+const rpcCountsSchema = z.object({ added: z.number(), updated: z.number(), unchanged: z.number(), skipped: z.number() });
+
+/**
+ * Import fixtures from the PDC calendar for a chosen date range.
+ * Admin-only (enforced by the server function that calls this).
+ * Fetches the ICS feed once, builds candidate fixtures, drops every
+ * fixture that already exists, and upserts only the missing ones
+ * through the sync_darts_fixtures RPC — no plain inserts, no
+ * DataSportAPI calls, and nothing already in the table is touched.
+ */
+export async function runCalendarImport(
+  db: SupabaseClient<Database>,
+  startDate: string,
+  endDate: string,
+  now = new Date(),
+) {
+  const { start, end } = validateCalendarRange(startDate, endDate);
+  const res = await fetch(FEED, { headers: { Accept: "text/calendar", "User-Agent": "DartsPredictorLeague/1.0" } });
+  if (!res.ok) throw new Error(`Calendar feed unavailable (${res.status})`);
+  const events = parseIcs(await res.text());
+
+  const { data: roster } = await db.from("pdc_players").select("name");
+  const { data: existing, error } = await db
+    .from("matches")
+    .select("player_a, player_b, starts_at")
+    .gte("starts_at", start.toISOString())
+    .lt("starts_at", end.toISOString());
+  if (error) throw new Error("Could not read existing fixtures. No fixtures were changed.");
+
+  const built = buildCalendarFixtures(events, (roster ?? []).map((p) => p.name), start, end, now);
+  const { missing, alreadyThere } = splitMissingFixtures(built.fixtures, existing ?? []);
+
+  let added = 0;
+  let rpcSkipped = 0;
+  if (missing.length) {
+    const { data, error: rpcError } = await db.rpc("sync_darts_fixtures", { p_fixtures: missing });
+    if (rpcError) throw new Error("Could not save fixture updates. The fixture transaction was rolled back.");
+    const counted = rpcCountsSchema.parse(data);
+    added = counted.added;
+    rpcSkipped = counted.skipped;
+    // updated/unchanged can only come from a race (the same fixture
+    // added between our read and the RPC call); the times are identical
+    // in that case, so no start time changed.
+  }
+  return {
+    added,
+    alreadyThere,
+    skipped: built.pastSkipped + rpcSkipped,
+    sessions: built.sessions,
+    sessionsWithoutOrderOfPlay: built.sessionsWithoutOrderOfPlay,
+    startDate,
+    endDate,
+  };
 }
