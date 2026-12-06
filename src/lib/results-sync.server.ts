@@ -3,6 +3,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { callsUsedToday, DAILY_API_CALL_BUDGET } from "./api-budget";
 import { playerKey } from "./fixture-sync";
 import { parse180s, parseFixtureResult } from "./results-sync";
+import { providerErrorFromResponse, sharedProviderLimiter } from "./provider-rate-limit";
 
 const BASE = "https://api.datasportsapi.com/v2";
 
@@ -18,10 +19,21 @@ export async function syncDartsResults(db: SupabaseClient<Database>) {
   if (!key) throw new Error("DataSportsAPI is not connected.");
   let remaining: number | null = null;
   const get = async (path: string) => {
+    // Paced like every other provider call (at most 6/minute — the
+    // provider's Free trial allows 10/minute separately from the
+    // daily quota; a burst is a 429 even with daily calls left).
+    await sharedProviderLimiter.waitForSlot();
     const r = await fetch(BASE + path, { headers: { Authorization: `Bearer ${key}`, Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(15000) });
     const rl = r.headers.get("RateLimit-Remaining") ?? r.headers.get("X-RateLimit-Remaining");
     if (rl && /^\d+$/.test(rl)) remaining = Number(rl);
-    if (!r.ok) throw new Error(`DataSportsAPI HTTP ${r.status}`);
+    if (!r.ok) {
+      // Classify the failure (429 burst vs 402 dead trial) from the
+      // body, but never surface the body itself.
+      const bodyText = await r.text().catch(() => "");
+      const err = providerErrorFromResponse(r.status, r.headers, bodyText.slice(0, 2000));
+      console.error("DataSportsAPI provider error", JSON.stringify({ status: err.status, kind: err.kind, retryAfterSeconds: err.retryAfterSeconds, path, rateLimitRemaining: remaining }));
+      throw err;
+    }
     return r.json() as Promise<unknown>;
   };
 
@@ -84,7 +96,7 @@ export async function syncDartsResults(db: SupabaseClient<Database>) {
         const stats = await get(`/fixtures/${hit.id}/statistics`);
         if (!sample) { sample = stats; if (!priorRuns) console.log("DataSportsAPI statistics sample", JSON.stringify(stats).slice(0, 4000)); }
         t180 = parse180s(stats);
-      } catch (e) { if (/HTTP 429/.test(String(e))) throw e; }
+      } catch (e) { if (/HTTP 429|free_trial_ended/.test(String(e))) throw e; }
       const [sa, sb] = hit.swapped ? [result.away, result.home] : [result.home, result.away];
       const { error: upErr } = await db.from("matches").update({
         score_a: sa, score_b: sb, status: "finished", ...(t180 !== null ? { total_180s: t180 } : {}),
@@ -92,10 +104,10 @@ export async function syncDartsResults(db: SupabaseClient<Database>) {
       }).eq("id", m.id).neq("status", "finished");
       if (upErr) throw upErr;
       graded++;
-    } catch (e) { errors.push(e instanceof Error ? e.message : "error"); if (/HTTP 429/.test(String(e))) break; }
+    } catch (e) { errors.push(e instanceof Error ? e.message : "error"); if (/HTTP 429|free_trial_ended/.test(String(e))) break; }
   }
   const summary = { checked: pending?.length ?? 0, graded, rate_limit_remaining: remaining, message: !budgetOk ? "Daily provider budget reached; will retry tomorrow." : errors.length ? `${errors.length} lookups failed (${errors[0]})` : null };
-  await db.from("api_usage_log").insert({ job: "results", calls, rate_limit_remaining: remaining });
+  await db.from("api_usage_log").insert({ job: "results", calls, rate_limit_remaining: remaining, mode: errors.length ? "failed" : null });
   await db.from("results_sync_runs").insert({ ...summary, raw_stats_sample: (sample ?? null) as never });
   return summary;
 }
