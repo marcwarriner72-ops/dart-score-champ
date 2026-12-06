@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fixtureDates, fixtureKey, fixtureSweepDates, mapFixture, resolvePlayerName, selectFixtureDates } from "./fixture-sync";
+import { fixtureDates, fixtureKey, fixtureSweepDates, mapFixture, resolvePlayerName, resumeSweepDates, selectFixtureDates } from "./fixture-sync";
 
 const now = new Date("2026-11-20T20:35:00Z");
 function event(overrides: Record<string, unknown> = {}) {
@@ -61,4 +61,23 @@ test("sweeps only when the far window is empty and not swept recently", () => {
   // A match already sits in the far window: routine is enough.
   expect(selectFixtureDates(now, ["2026-12-05"], null).mode).toBe("routine");
   expect(selectFixtureDates(now, ["2026-12-05"], null).dates).toHaveLength(7);
+});
+test("a failed sweep attempt counts the same as a successful one — no re-burst every run", () => {
+  // The caller passes the last sweep ATTEMPT (success or failure) as
+  // lastSweepAt; a failed attempt an hour ago still waits out the
+  // 48-hour gap instead of firing another 30-request burst.
+  expect(selectFixtureDates(now, [], new Date("2026-11-20T19:35:00Z")).mode).toBe("routine");
+});
+test("a resumed sweep skips the dates a failed attempt already imported", () => {
+  const sweep = fixtureSweepDates(now);
+  // Failed after 7 calls (the 6 Dec 2026 burst): resume from date 8.
+  const resumed = resumeSweepDates(sweep, 7);
+  expect(resumed).toHaveLength(23);
+  expect(resumed[0]).toBe("2026-11-27");
+  expect(resumed[22]).toBe("2026-12-19");
+  // Nothing completed yet: the whole sweep. Overshoot: nothing left.
+  expect(resumeSweepDates(sweep, 0)).toHaveLength(30);
+  expect(resumeSweepDates(sweep, 30)).toHaveLength(0);
+  expect(resumeSweepDates(sweep, 99)).toHaveLength(0);
+  expect(resumeSweepDates(sweep, -3)).toHaveLength(30);
 });
