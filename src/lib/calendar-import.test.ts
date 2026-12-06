@@ -117,7 +117,7 @@ test("add-only: a fixture already in the database is never sent again, whatever 
   // Littler v van Gerwen already exists — reversed order, and with a
   // hand-corrected 20:00 time instead of the calendar's 19:00 estimate.
   const existing = [
-    { player_a: "Michael van Gerwen", player_b: "Luke Littler", starts_at: "2026-12-11T20:00:00.000Z" },
+    { player_a: "Michael van Gerwen", player_b: "Luke Littler", tournament: "World Darts Championship", starts_at: "2026-12-11T20:00:00.000Z" },
   ];
   const { missing, alreadyThere } = splitMissingFixtures(built.fixtures, existing);
   expect(alreadyThere).toBe(1);
@@ -128,15 +128,65 @@ test("add-only: a fixture already in the database is never sent again, whatever 
   expect(missing.every((f) => f.starts_at_manual === false)).toBe(true);
 });
 
-test("same pair on a different date is a different fixture", () => {
+test("same pair on a different date within 3 days is the same fixture", () => {
+  // 6 Dec 2026: the API sync staggered the 11 Dec evening session
+  // past midnight, so its rows said 12 Dec while the calendar said
+  // 11 Dec — and the import added them a second time. A pair stored
+  // a day away in the same tournament must now count as already there.
   const { start, end } = range("2026-12-11", "2026-12-12");
   const built = buildCalendarFixtures(parseIcs(SAMPLE_ICS), ROSTER, start, end, NOW);
   const existing = [
-    { player_a: "Luke Littler", player_b: "Michael van Gerwen", starts_at: "2026-12-12T19:00:00.000Z" },
+    { player_a: "Luke Littler", player_b: "Michael van Gerwen", tournament: "World Darts Championship", starts_at: "2026-12-12T19:00:00.000Z" },
   ];
   const { missing, alreadyThere } = splitMissingFixtures(built.fixtures, existing);
-  expect(alreadyThere).toBe(0);
-  expect(missing).toHaveLength(3);
+  expect(alreadyThere).toBe(1);
+  expect(missing).toHaveLength(2);
+});
+
+test("same pair far apart, or in another tournament, is a different fixture", () => {
+  const { start, end } = range("2026-12-11", "2026-12-12");
+  const built = buildCalendarFixtures(parseIcs(SAMPLE_ICS), ROSTER, start, end, NOW);
+  const farAway = [
+    { player_a: "Luke Littler", player_b: "Michael van Gerwen", tournament: "World Darts Championship", starts_at: "2026-12-21T19:00:00.000Z" },
+  ];
+  expect(splitMissingFixtures(built.fixtures, farAway).alreadyThere).toBe(0);
+  const otherTournament = [
+    { player_a: "Luke Littler", player_b: "Michael van Gerwen", tournament: "Grand Slam of Darts", starts_at: "2026-12-11T19:00:00.000Z" },
+  ];
+  expect(splitMissingFixtures(built.fixtures, otherTournament).alreadyThere).toBe(0);
+});
+
+test("PDC tournament spelling matches the API spelling", () => {
+  const { start, end } = range("2026-12-11", "2026-12-12");
+  const built = buildCalendarFixtures(parseIcs(SAMPLE_ICS), ROSTER, start, end, NOW);
+  // The stored row came from the calendar under its "PDC ..." name;
+  // the candidate says "World Darts Championship" — same tournament.
+  const existing = [
+    { player_a: "Luke Littler", player_b: "Michael van Gerwen", tournament: "PDC World Darts Championship", starts_at: "2026-12-11T19:00:00.000Z" },
+  ];
+  const { missing, alreadyThere } = splitMissingFixtures(built.fixtures, existing);
+  expect(alreadyThere).toBe(1);
+  expect(missing).toHaveLength(2);
+});
+
+test("imported fixtures are stored under the canonical tournament name", () => {
+  const pdcIcs = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "BEGIN:VEVENT",
+    "UID:pdc-worlds-11dec@cswdarts.co.uk",
+    "DTSTART:20261211T190000Z",
+    "DTEND:20261211T230000Z",
+    "SUMMARY:PDC World Darts Championship: Round 1, 7pm (Sky Sports)",
+    "LOCATION:Alexandra Palace, London",
+    "DESCRIPTION:Order of play: Luke Littler v Michael van Gerwen. Best of 5 sets.",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const { start, end } = range("2026-12-11", "2026-12-11");
+  const built = buildCalendarFixtures(parseIcs(pdcIcs), ROSTER, start, end, NOW);
+  expect(built.fixtures).toHaveLength(1);
+  expect(built.fixtures[0]?.tournament).toBe("World Darts Championship");
 });
 
 test("dedupes the same fixture twice in one import", () => {
