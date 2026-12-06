@@ -11,7 +11,11 @@ import type { Database } from "@/integrations/supabase/types";
  * logs its calls to api_usage_log, so the count below is the real
  * total across the fixture, live and results jobs — not a per-job guess.
  * The provider's own 429 remains the backstop: a run that hits it
- * stops immediately, as before.
+ * stops immediately, as before. Note the daily budget is NOT the only
+ * limit: the provider also allows only 10 requests/minute, so calls
+ * are paced at most 6/minute through the shared limiter in
+ * provider-rate-limit.ts — a burst is a 429 even with daily calls
+ * still left (6 Dec 2026).
  */
 export const DAILY_API_CALL_BUDGET = 90;
 
