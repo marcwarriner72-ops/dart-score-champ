@@ -9,12 +9,16 @@ import { tournamentFormat } from "./fixture-format";
  *
  * But 30 days is NOT fetched on every run: at ~1 bulk call per date,
  * 30 calls per run × 4 runs a day = ~120/day, more than the Free plan's
- * 100/day on its own — that is what hit the 429 on 5 Dec 2026. See
- * selectFixtureDates below: the routine window is 7 days (7 calls), and
- * the full 30-day sweep only runs when the far window is empty in the
- * database (a new draw has been announced) and not swept in the last
- * 48 hours. Later rounds still only appear once the provider lists named
- * players (TBC / "winner of…" pairings are dropped by mapFixture below).
+ * 100/day on its own — that is what hit the 429 on 5 Dec 2026. Worse,
+ * the 30 calls went out at once via Promise.all, which also broke the
+ * provider's separate 10/minute burst limit on 6 Dec 2026 even with
+ * hundreds of daily calls still left — see provider-rate-limit.ts.
+ * Dates are now fetched one at a time, at least 10 seconds apart.
+ * See selectFixtureDates below: the routine window is 7 days (7 calls), and
+ * the full 30-day sweep only runs when the database has no upcoming match
+ * in days 8–30 (a new draw has been announced) and no sweep has been
+ * attempted in the last 48 hours — a failed sweep counts as an attempt,
+ * and the next sweep resumes from where it stopped.
  */
 export const FIXTURE_LOOKAHEAD_DAYS = 30;
 
@@ -161,10 +165,34 @@ export function fixtureSweepDates(now: Date) {
 export type FixtureFetchMode = "routine" | "sweep";
 
 /**
+ * Resume a sweep from where a previous attempt stopped. Sweeps fetch
+ * their dates in order, one provider call per date, and each date is
+ * upserted as it is fetched — so the number of calls a failed sweep
+ * attempt made is (to within a page or two) the number of dates it
+ * already imported. The next sweep skips those dates instead of
+ * re-firing the whole 30-date burst. If the count overshoots (a
+ * run that paginated), the missed dates are still picked up when
+ * they come inside the routine window or on the next sweep — the
+ * resume is an optimisation, and the RPC dedupe makes re-fetching a
+ * date harmless, so it errs on the side of skipping rather than
+ * repeating.
+ */
+export function resumeSweepDates(sweepDates: string[], completedCalls: number): string[] {
+  const done = Math.max(0, Math.min(Math.floor(completedCalls), sweepDates.length));
+  return sweepDates.slice(done);
+}
+
+/**
  * Decide which dates a fixture-sync run should fetch, without calling
  * the provider. `datesWithUpcomingMatches` is the set of UTC dates the
  * database already has upcoming matches on; `lastSweepAt` is when a
- * full sweep last ran (null if never).
+ * full sweep last ran (null if never) — a sweep ATTEMPT counts here,
+ * success or failure. That is the 6 Dec 2026 lesson: failed sweeps
+ * used to leave no trace, so every run chose the 30-day sweep again
+ * and fired another 30-request burst at the provider's 10/minute
+ * limit. A failed sweep now starts the same 48-hour gap as a
+ * successful one, and the next sweep resumes from where it stopped
+ * (see resumeSweepDates) instead of restarting from day one.
  *
  * A sweep is only worth its ~30 calls when the far window (days 8–30)
  * is entirely empty in the database — a draw has been announced that
