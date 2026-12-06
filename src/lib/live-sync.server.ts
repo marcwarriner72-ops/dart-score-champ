@@ -4,6 +4,7 @@ import { callsUsedToday, LIVE_POLL_BUDGET_LIMIT, withinBudget } from "./api-budg
 import { playerKey } from "./fixture-sync";
 import { parse180s } from "./results-sync";
 import { isInLiveWindow, LIVE_POLL_MIN_GAP_MINUTES, LIVE_WINDOW_HOURS, parseLiveFixture, shouldPoll, throttleMode } from "./live-sync";
+import { providerErrorFromResponse, sharedProviderLimiter } from "./provider-rate-limit";
 
 const BASE = "https://api.datasportsapi.com/v2";
 
@@ -52,15 +53,24 @@ export async function syncLiveDarts(db: SupabaseClient<Database>) {
   if (!key) throw new Error("DataSportsAPI is not connected.");
   let remaining: number | null = lastKnown, calls = 0;
   const get = async (path: string) => {
+    // Paced like every other provider call (at most 6/minute — the
+    // provider's Free trial allows 10/minute separately from the
+    // daily quota). `calls` is reserved before sending, as before.
+    await sharedProviderLimiter.waitForSlot();
     calls++;
     const r = await fetch(BASE + path, { headers: { Authorization: `Bearer ${key}`, Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(15000) });
     const rl = r.headers.get("RateLimit-Remaining") ?? r.headers.get("X-RateLimit-Remaining");
     if (rl && /^\d+$/.test(rl)) remaining = Number(rl);
-    if (!r.ok) throw new Error(`DataSportsAPI HTTP ${r.status}`);
+    if (!r.ok) {
+      const bodyText = await r.text().catch(() => "");
+      const err = providerErrorFromResponse(r.status, r.headers, bodyText.slice(0, 2000));
+      console.error("DataSportsAPI provider error", JSON.stringify({ status: err.status, kind: err.kind, retryAfterSeconds: err.retryAfterSeconds, path, rateLimitRemaining: remaining }));
+      throw err;
+    }
     return r.json() as Promise<unknown>;
   };
 
-  let live = 0, finished = 0;
+  let live = 0, finished = 0, providerFailed = false;
   try {
     const res = await get(`/fixtures?sport=darts&date=${today}`) as { data?: unknown[] };
     const feed = Array.isArray(res?.data) ? res.data : [];
@@ -91,8 +101,11 @@ export async function syncLiveDarts(db: SupabaseClient<Database>) {
         finished++;
       }
     }
+  } catch (e) {
+    providerFailed = true;
+    throw e;
   } finally {
-    await db.from("api_usage_log").insert({ job: "live", calls, rate_limit_remaining: remaining, mode });
+    await db.from("api_usage_log").insert({ job: "live", calls, rate_limit_remaining: remaining, mode: providerFailed ? "failed" : mode });
   }
   return { calls, live, finished, mode, rate_limit_remaining: remaining };
 }
