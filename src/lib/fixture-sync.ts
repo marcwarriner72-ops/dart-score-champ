@@ -111,6 +111,71 @@ export function fixtureKey(f: Pick<SyncFixture, "player_a" | "player_b" | "start
   return `${new Date(f.starts_at).toISOString().slice(0, 10)}|${[playerKey(f.player_a), playerKey(f.player_b)].sort().join("|")}`;
 }
 
+/**
+ * Days either side of a fixture's stored start within which the same
+ * pairing in the same tournament is the same match. 6 Dec 2026 lesson:
+ * the API sync staggers one session at 45-minute intervals from 19:00,
+ * so matches spill past midnight onto the next date, while the PDC
+ * calendar lists them on their real date — a date-exact match then
+ * misses them and the calendar import added 6 duplicates (Cullen v
+ * Morris, Hopp v Ritchie, Littler v Kist, de Graaf v Fidler, Menzies
+ * v Drayton, Rydz v Baysal). Three days covers a session spilling
+ * over midnight plus a postponed/rescheduled match, while a genuine
+ * rematch of the same pair in the same tournament is vanishingly rare
+ * inside that window — and the RPC still skips when the window matches
+ * more than one row, so a real second meeting can never silently
+ * overwrite the first.
+ */
+export const FIXTURE_MATCH_WINDOW_DAYS = 3;
+
+/**
+ * Normalise a tournament name for matching only (never for display):
+ * "PDC World Darts Championship" and "World Darts Championship" are
+ * the same tournament. Lowercase, collapse whitespace, drop a leading
+ * "pdc ". Anything else — including a different tournament that
+ * happens to share a name shape — is left alone.
+ */
+export function normalizeTournament(name: string | null | undefined): string {
+  return (name ?? "").trim().toLowerCase().replace(/\s+/g, " ").replace(/^pdc\s+/, "");
+}
+
+/**
+ * Pair key for cross-date matching: normalised tournament + sorted
+ * normalised player names, with NO date. The date is checked
+ * separately, as a window, by isSameFixture — a pair key alone would
+ * treat a rematch weeks later as the same fixture.
+ */
+export function fixturePairKey(
+  f: Pick<SyncFixture, "player_a" | "player_b"> & { tournament: string | null },
+) {
+  return `${normalizeTournament(f.tournament)}|${[playerKey(f.player_a), playerKey(f.player_b)].sort().join("|")}`;
+}
+
+export type FixtureIdentity = {
+  player_a: string;
+  player_b: string;
+  tournament: string | null;
+  starts_at: string;
+};
+
+/**
+ * Is an existing row the same fixture as a candidate? Same pairing in
+ * the same (normalised) tournament, and the stored start within
+ * FIXTURE_MATCH_WINDOW_DAYS of the candidate's start — in either
+ * direction, so it does not matter which source dated the match. The
+ * external_event_id match (provider ID wins) is checked first wherever
+ * it is available and is NOT part of this function.
+ */
+export function isSameFixture(
+  existing: FixtureIdentity,
+  candidate: FixtureIdentity,
+  windowDays: number = FIXTURE_MATCH_WINDOW_DAYS,
+): boolean {
+  if (fixturePairKey(existing) !== fixturePairKey(candidate)) return false;
+  const gapMs = Math.abs(new Date(existing.starts_at).getTime() - new Date(candidate.starts_at).getTime());
+  return gapMs <= windowDays * 86400000;
+}
+
 // Include PDC competitions only; never import MODUS or WDF tournaments.
 const competitions: [RegExp, string, string | null][] = [
   [/^(?:pdc )?grand slam(?: of darts)?$/i, "Grand Slam of Darts", "GB"],
@@ -130,6 +195,20 @@ const competitions: [RegExp, string, string | null][] = [
   [/^(?:pdc )?new zealand darts masters$/i, "New Zealand Darts Masters", "NZ"],
   [/^(?:pdc )?australian darts masters$/i, "Australian Darts Masters", "AU"],
 ];
+
+/**
+ * Canonical display name for a tournament, for STORING new rows: the
+ * PDC calendar feed sometimes calls the same event "PDC World Darts
+ * Championship" and sometimes "World Darts Championship", and the
+ * second name is what the API sync stores — so calendar-imported rows
+ * must be stored under the canonical name, or the two sources will
+ * keep disagreeing about what the tournament is called. Unknown names
+ * (e.g. "Friendly") are stored as written.
+ */
+export function canonicalTournamentName(name: string): string {
+  const hit = competitions.find(([pattern]) => pattern.test(name.trim()));
+  return hit ? hit[1] : name.trim();
+}
 
 export function mapFixture(raw: unknown, roster: string[], tournaments: string[], now = new Date()): SyncFixture | null {
   const parsed = fixtureSchema.safeParse(raw);
