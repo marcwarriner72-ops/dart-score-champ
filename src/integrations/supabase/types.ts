@@ -530,6 +530,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      normalize_tournament_name: { Args: { name: string }; Returns: string }
       prediction_points: {
         Args: {
           m_score_a: number
