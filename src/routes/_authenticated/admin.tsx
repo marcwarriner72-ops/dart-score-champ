@@ -7,11 +7,8 @@ import { ChevronDown, Pencil, RotateCcw, Trash2, Unlock, Users } from "lucide-re
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { upsertManualFixtures } from "@/lib/manual-fixtures.functions";
-import { CsvBulkUpload } from "@/components/CsvBulkUpload";
+import { AdminSyncTabs } from "@/components/AdminSyncTabs";
 import { tournamentFormat } from "@/lib/fixture-format";
-import { ForceSync } from "@/components/ForceSync";
-import { SyncFixtures } from "@/components/SyncFixtures";
-import { SyncResults } from "@/components/SyncResults";
 import { ManagePlayers, ProxyPredictions } from "@/components/AdminPlayers";
 import { CompetitionReset } from "@/components/CompetitionReset";
 import { AppShell } from "@/components/AppShell";
@@ -249,10 +246,7 @@ function AdminPage() {
     <AppShell title="Admin" subtitle="Fixtures and results">
       <ProxyPredictions />
       <NewMatchForm />
-      <CsvBulkUpload />
-      <SyncFixtures />
-      <SyncResults />
-      <ForceSync />
+      <AdminSyncTabs />
 
       <section className="panel mt-6 space-y-2 p-3">
         <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Filter fixtures</p>
