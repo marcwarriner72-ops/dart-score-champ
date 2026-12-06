@@ -84,9 +84,18 @@ PDC calendar ICS feed — an admin should not have to type them in by hand.
   will never overwrite it. Untick "Allow the fixture sync to change this
   start time" in the admin edit form to clear the protection.
 - **No duplicates:** CSV upload and Add a Match go through the same
-  upsert as the provider sync (provider ID first, else UTC date + player
-  pair). Re-uploading a CSV updates the existing rows instead of
-  creating twins. Finished / scored rows are never overwritten.
+  upsert as the provider sync (provider ID first, else the same pairing
+  in the same tournament within 3 days, whatever date it is stored
+  under). Re-uploading a CSV updates the existing rows instead of
+  creating twins. Finished / scored rows are never overwritten. The
+  calendar import pre-filter uses the same windowed matching, and
+  "PDC World Darts Championship" counts as "World Darts Championship"
+  for matching (and is stored under the canonical name). Matching used
+  to be the exact UTC date, which missed the 6 fixtures the API sync
+  had staggered past midnight onto the next date — the calendar import
+  added them a second time on 6 Dec 2026 (migration 0020, which must
+  be applied in Lovable before publishing; Lovable does not run
+  Git-added migrations).
 
 Manual start-time protection is live: migration `0018_protect_manual_start_times.sql`
 applied 5 Dec 2026 (`matches.starts_at_manual` exists), so the admin edit
