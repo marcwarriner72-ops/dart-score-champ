@@ -54,6 +54,27 @@ PDC calendar ICS feed — an admin should not have to type them in by hand.
   busy day is roughly 65–75 calls; a day with no matches is about 13.
   The daily ICS sync never calls DataSportAPI. A run that hits the
   provider's own 429 still stops immediately, as before.
+- **Pacing (per-minute burst limit, found 6 Dec 2026):** the daily
+  budget is not the only limit — the Free trial also allows only
+  10 requests/minute, separately from the 500/day quota. The fixture
+  sync used to fire a 30-day sweep as 30 requests at once, which
+  429'd with 480 daily calls still left. Every provider call in all
+  three jobs now goes through one shared limiter
+  (`src/lib/provider-rate-limit.ts`): sequential, at least 10 seconds
+  apart, at most 6/minute. A 30-date sweep therefore takes about
+  5 minutes; each date is upserted as it is fetched, so a run that
+  dies halfway keeps its progress, and the next sweep resumes from
+  where it stopped instead of restarting. A failed sweep counts as a
+  sweep attempt for the 48-hour gap, and a failed run is logged in
+  `api_usage_log` as `sweep-failed` / `routine-failed` /
+  `manual-failed` (a failed manual press used to log as `manual`,
+  hiding the failure). Each call is counted *before* it is sent, so
+  the log matches what the provider saw. A 429 (burst) and a 402 are
+  told apart: a 402 `free_trial_ended` stops the run, logs mode
+  `trial-ended`, and later runs refuse to spend calls on the dead
+  key — pacing cannot fix an expired trial, and the provider's docs
+  say accounts opened before 4 Dec 2026 have their trial end on
+  7 Dec 2026, so check the DataSportAPI account plan.
 - **Start times:** the provider only publishes the session start (e.g.
   19:00 for a whole evening session). The sync staggers matches in
   provider order (order of play) — 45 minutes per sets match, 30 per legs
