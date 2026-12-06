@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { z } from "zod";
-import { fixtureKey } from "./fixture-sync";
+import { FIXTURE_MATCH_WINDOW_DAYS, canonicalTournamentName, isSameFixture } from "./fixture-sync";
 
 const FEED = "https://cswdarts.co.uk/darts-calendar.ics";
 
@@ -157,7 +157,12 @@ export async function runDailySync(db: SupabaseClient<Database>, now = new Date(
       inserts.push({
         player_a: pa,
         player_b: pb,
-        tournament,
+        // Store the canonical name ("World Darts Championship", not
+        // "PDC World Darts Championship") so the daily job cannot
+        // create a second spelling of a tournament the API sync
+        // already stores — the same mismatch that duplicated 6
+        // fixtures on 6 Dec 2026.
+        tournament: canonicalTournamentName(tournament),
         round,
         session,
         match_label: `Match ${i + 1}`,
@@ -178,9 +183,14 @@ export async function runDailySync(db: SupabaseClient<Database>, now = new Date(
 // Calendar import (admin fallback, button only — never scheduled).
 // Same ICS feed and parsers as the daily job above, but for a CHOSEN date
 // range instead of just today, and add-only: a fixture that already exists
-// (same UTC date + player pair, the same matching the sync RPC uses) is
+// (same pairing in the same tournament within 3 days, whatever date it
+// is stored under — the same windowed matching the sync RPC uses) is
 // never sent to the RPC, so this import can never change the start time
 // of an existing fixture — not an API time, not a hand-corrected time.
+// Matching used to be the UTC date + player pair, which missed the 6
+// fixtures the API sync had staggered past midnight onto the next date
+// (6 Dec 2026: the calendar listed them on 11 Dec, the API rows said
+// 12 Dec, and the import added them a second time).
 // It makes NO DataSportAPI calls at all.
 // New fixtures go through the sync_darts_fixtures RPC (never a plain
 // insert) with starts_at_manual: false, so the API sync can still correct
@@ -262,7 +272,6 @@ export function buildCalendarFixtures(
   const byNorm = new Map(roster.map((n) => [norm(n), n]));
   const fix = (n: string) => byNorm.get(norm(n)) ?? n;
   const fixtures: CalendarImportFixture[] = [];
-  const seen = new Set<string>();
   let sessions = 0;
   let sessionsWithoutOrderOfPlay = 0;
   let pastSkipped = 0;
@@ -270,7 +279,11 @@ export function buildCalendarFixtures(
     .filter((e) => !e.allDay && e.start >= rangeStart && e.start < rangeEnd)
     .sort((a, b) => a.start.getTime() - b.start.getTime());
   for (const s of inRange) {
-    const { tournament, round } = splitSummary(s.summary);
+    const { tournament: rawTournament, round } = splitSummary(s.summary);
+    // Store the canonical name, so an imported row never carries a
+    // second spelling of the tournament ("PDC World Darts
+    // Championship" vs "World Darts Championship").
+    const tournament = canonicalTournamentName(rawTournament);
     const pairs = parseOrderOfPlay(s.description);
     if (pairs.length === 0) {
       sessionsWithoutOrderOfPlay++;
@@ -300,11 +313,10 @@ export function buildCalendarFixtures(
         external_event_id: null,
         starts_at_manual: false,
       };
-      // Same matching as the RPC (UTC date + player pair): a pair listed
-      // twice in one session only goes in once.
-      const key = fixtureKey(candidate);
-      if (seen.has(key)) return;
-      seen.add(key);
+      // Windowed matching (same pairing, same tournament, within 3
+      // days): a pair listed twice in the feed only goes in once,
+      // even if the two listings fall on different dates.
+      if (fixtures.some((f) => isSameFixture(f, candidate))) return;
       fixtures.push(candidate);
     });
   }
@@ -313,25 +325,25 @@ export function buildCalendarFixtures(
 
 /**
  * Pure: split candidate fixtures into the ones missing from the
- * database and the ones already there (same UTC date + player pair,
- * whatever time the existing row has — including a hand-corrected
- * one). Only the missing ones are ever sent to the RPC, which is
- * what makes the import add-only: no existing start time can change.
+ * database and the ones already there — same pairing in the same
+ * (normalised) tournament within 3 days, whatever date the existing
+ * row is stored under and whatever time it has (including a
+ * hand-corrected one). Only the missing ones are ever sent to the
+ * RPC, which is what makes the import add-only: no existing start
+ * time can change. A candidate whose pairing already exists in a
+ * DIFFERENT tournament is missing, not a duplicate.
  */
 export function splitMissingFixtures(
   candidates: CalendarImportFixture[],
-  existing: { player_a: string; player_b: string; starts_at: string }[],
+  existing: { player_a: string; player_b: string; tournament: string | null; starts_at: string }[],
 ): { missing: CalendarImportFixture[]; alreadyThere: number } {
-  const seen = new Set(existing.map((m) => fixtureKey(m)));
   const missing: CalendarImportFixture[] = [];
   let alreadyThere = 0;
   for (const f of candidates) {
-    const key = fixtureKey(f);
-    if (seen.has(key)) {
+    if (existing.some((m) => isSameFixture(m, f)) || missing.some((m) => isSameFixture(m, f))) {
       alreadyThere++;
       continue;
     }
-    seen.add(key);
     missing.push(f);
   }
   return { missing, alreadyThere };
@@ -359,11 +371,17 @@ export async function runCalendarImport(
   const events = parseIcs(await res.text());
 
   const { data: roster } = await db.from("pdc_players").select("name");
+  // Read a window 3 days either side of the chosen range: a stored
+  // row can sit up to FIXTURE_MATCH_WINDOW_DAYS away from the
+  // candidate's date and still be the same fixture (a session
+  // staggered past midnight), and the pre-filter must see it, or it
+  // will add a duplicate — exactly what happened on 6 Dec 2026.
+  const windowMs = FIXTURE_MATCH_WINDOW_DAYS * 86400000;
   const { data: existing, error } = await db
     .from("matches")
-    .select("player_a, player_b, starts_at")
-    .gte("starts_at", start.toISOString())
-    .lt("starts_at", end.toISOString());
+    .select("player_a, player_b, tournament, starts_at")
+    .gte("starts_at", new Date(start.getTime() - windowMs).toISOString())
+    .lt("starts_at", new Date(end.getTime() + windowMs).toISOString());
   if (error) throw new Error("Could not read existing fixtures. No fixtures were changed.");
 
   const built = buildCalendarFixtures(events, (roster ?? []).map((p) => p.name), start, end, now);
