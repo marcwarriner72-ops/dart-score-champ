@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fixtureDates, fixtureKey, fixtureSweepDates, mapFixture, resolvePlayerName, resumeSweepDates, selectFixtureDates } from "./fixture-sync";
+import { canonicalTournamentName, fixtureDates, fixtureKey, fixturePairKey, fixtureSweepDates, isSameFixture, mapFixture, normalizeTournament, resolvePlayerName, resumeSweepDates, selectFixtureDates } from "./fixture-sync";
 
 const now = new Date("2026-11-20T20:35:00Z");
 function event(overrides: Record<string, unknown> = {}) {
@@ -12,6 +12,49 @@ test("duplicate key uses UTC date plus both players, ignoring changed time and r
   const first = { player_a: "Gian van Veen", player_b: "Nathan Aspinall", starts_at: "2026-11-21T19:15:00Z" };
   expect(fixtureKey(first)).toBe(fixtureKey({ player_a: "NATHAN ASPINALL", player_b: "Gian van Veen", starts_at: "2026-11-21T21:00:00Z" }));
   expect(fixtureKey(first)).not.toBe(fixtureKey({ ...first, starts_at: "2026-11-22T19:15:00Z" }));
+});
+test("tournament normalisation treats a PDC prefix as the same tournament", () => {
+  expect(normalizeTournament("PDC World Darts Championship")).toBe("world darts championship");
+  expect(normalizeTournament("World Darts Championship")).toBe("world darts championship");
+  expect(normalizeTournament("  PDC   World Grand Prix ")).toBe("world grand prix");
+  expect(normalizeTournament("Grand Slam of Darts")).not.toBe(normalizeTournament("World Darts Championship"));
+  expect(normalizeTournament(null)).toBe("");
+});
+test("canonical tournament name stores the API spelling", () => {
+  expect(canonicalTournamentName("PDC World Darts Championship")).toBe("World Darts Championship");
+  expect(canonicalTournamentName("World Championship")).toBe("World Darts Championship");
+  expect(canonicalTournamentName("PDC World Grand Prix")).toBe("World Grand Prix");
+  expect(canonicalTournamentName("Friendly")).toBe("Friendly");
+});
+test("windowed matching recognises the 6 fixtures duplicated on 6 Dec 2026", () => {
+  // API rows (stored by the provider sync, staggered past midnight)
+  // vs calendar rows (real dates) — the import added the calendar
+  // rows a second time because the old date-exact match missed them.
+  const pairs: [string, string, string, string][] = [
+    ["Joe Cullen", "Tommy Morris", "2026-12-12T06:15:00Z", "2026-12-11T19:00:00Z"],
+    ["Max Hopp", "Greg Ritchie", "2026-12-12T14:30:00Z", "2026-12-11T19:25:00Z"],
+    ["Luke Littler", "Christian Kist", "2026-12-12T13:00:00Z", "2026-12-11T19:50:00Z"],
+    ["Jeffrey de Graaf", "David Fidler", "2026-12-12T05:30:00Z", "2026-12-11T20:15:00Z"],
+    ["Cameron Menzies", "Jack Drayton", "2026-12-11T20:30:00Z", "2026-12-12T12:55:00Z"],
+    ["Callan Rydz", "Kaya Baysal", "2026-12-11T19:45:00Z", "2026-12-12T13:20:00Z"],
+  ];
+  for (const [a, b, apiAt, calAt] of pairs) {
+    const existing = { player_a: a, player_b: b, tournament: "World Darts Championship", starts_at: apiAt };
+    const candidate = { player_a: b, player_b: a, tournament: "PDC World Darts Championship", starts_at: calAt };
+    expect(isSameFixture(existing, candidate)).toBe(true);
+    expect(fixturePairKey(existing)).toBe(fixturePairKey(candidate));
+  }
+});
+test("windowed matching does not match a rematch, another tournament, or a far-apart date", () => {
+  const base = { player_a: "Luke Littler", player_b: "Michael van Gerwen", tournament: "World Darts Championship", starts_at: "2026-12-11T19:00:00Z" };
+  // Same pair, same tournament, exactly 3 days later: still the same match window.
+  expect(isSameFixture(base, { ...base, starts_at: "2026-12-14T19:00:00Z" })).toBe(true);
+  // One minute past the window: a different fixture.
+  expect(isSameFixture(base, { ...base, starts_at: "2026-12-14T19:00:01Z" })).toBe(false);
+  // Same pair in another tournament: a different fixture.
+  expect(isSameFixture(base, { ...base, tournament: "Grand Slam of Darts" })).toBe(false);
+  // Different pair, same tournament and time: a different fixture.
+  expect(isSameFixture(base, { ...base, player_b: "Gary Anderson" })).toBe(false);
 });
 test("only imports upcoming PDC fixtures with two known participants", () => {
   expect(mapFixture(event({ league: { name: "Modus Super Series" } }), [], [], now)).toBeNull();
