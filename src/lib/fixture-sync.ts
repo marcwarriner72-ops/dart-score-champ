@@ -94,6 +94,120 @@ export function staggerSessionStarts(fixtures: SyncFixture[]): SyncFixture[] {
 
 export const playerKey = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
+/**
+ * Surname particles: words that belong to the surname, not the first
+ * name — "Gian van Veen" is van Veen, G, not Veen, G; "Jeffrey de
+ * Graaf" is de Graaf, J. The Dutch/Flemish/French particles that
+ * actually occur in PDC player names.
+ */
+const SURNAME_PARTICLES = new Set([
+  "van", "der", "de", "den", "ten", "ter", "le", "du", "di", "dos", "das", "op", "het",
+]);
+
+/**
+ * Split a player name into tokens for matching: accents stripped,
+ * lowercased, punctuation dropped. "Krueger, Fred" (surname-first,
+ * as some feeds print it) is reordered to "Fred Krueger" first.
+ */
+export function playerNameTokens(name: string): string[] {
+  const reordered = name.includes(",")
+    ? `${name.split(",").slice(1).join(" ")} ${name.split(",")[0] ?? ""}`
+    : name;
+  return reordered
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ")
+    .trim().split(" ").filter(Boolean);
+}
+
+function surnameFromTokens(toks: string[]): string {
+  if (toks.length === 0) return "";
+  let surname = toks[toks.length - 1]!;
+  for (let i = toks.length - 2; i >= 0 && SURNAME_PARTICLES.has(toks[i]!); i--) {
+    surname = `${toks[i]}${surname}`;
+  }
+  return surname;
+}
+
+type ParsedPlayerName = { first: string; surname: string };
+
+function parsePlayerName(name: string): ParsedPlayerName {
+  const toks = playerNameTokens(name);
+  if (toks.length === 0) return { first: "", surname: "" };
+  // Trailing initial: "Krueger F." — the last token is one letter,
+  // so it is the first initial and the rest is the surname.
+  if (toks.length >= 2 && toks[toks.length - 1]!.length === 1) {
+    return { first: toks[toks.length - 1]!, surname: surnameFromTokens(toks.slice(0, -1)) };
+  }
+  if (toks.length === 1) return { first: "", surname: toks[0]! };
+  // A bare surname ("van Veen", "de Graaf"): the first token is a
+  // particle, so there is no first name to compare.
+  if (toks.length === 2 && SURNAME_PARTICLES.has(toks[0]!)) return { first: "", surname: surnameFromTokens(toks) };
+  return { first: toks[0]!, surname: surnameFromTokens(toks.slice(1)) };
+}
+
+/**
+ * The surname for matching: the last token, plus any surname
+ * particles immediately before it ("van Veen", "van der Berg",
+ * "de Graaf"). Accents are stripped, so "Östlund" is "ostlund".
+ */
+export function playerSurname(name: string): string {
+  return parsePlayerName(name).surname;
+}
+
+/**
+ * The first name for matching: the first token, unless the name is
+ * a surname on its own ("van Veen", "de Graaf" — the first token is
+ * a particle, so there is no first name to compare). A trailing
+ * initial ("Krueger F.") is the first name too.
+ */
+export function playerFirstName(name: string): string {
+  return parsePlayerName(name).first;
+}
+
+/**
+ * Do two spellings name the same player? Same surname, and the first
+ * names agree — equal, or one a prefix of the other, so a short form
+ * ("Fred"), a full name ("Frederick") and a bare initial ("F.") all
+ * count as the same player. A missing first name on either side
+ * matches on the surname alone.
+ *
+ * Deliberately NOT "same surname + same first initial": that would
+ * merge two genuinely different players who share both — Michael
+ * Smith and Matthew Smith are both "Smith, M", and they must stay
+ * different people. "Fred" is a prefix of "Frederick", but
+ * "Michael" is not a prefix of "Matthew", so the short-form case
+ * matches and the different-person case does not. Residual risk:
+ * a diminutive that is not a prefix of the full name ("Mike" vs
+ * "Michael", "Dave" vs "David", "Tom" vs "Thomas") still misses —
+ * catching those would need a small alias table, and none is kept
+ * yet. Both players must match this way for a fixture to match
+ * (see isSameFixture), and the ±3 day window + same tournament
+ * narrow it further: two different same-surname players would have
+ * to be playing the same opponent in the same tournament within
+ * 3 days for a false match.
+ */
+export function playersMatch(a: string, b: string): boolean {
+  const parsedA = parsePlayerName(a);
+  const parsedB = parsePlayerName(b);
+  if (!parsedA.surname || parsedA.surname !== parsedB.surname) return false;
+  if (!parsedA.first || !parsedB.first) return true;
+  if (parsedA.first === parsedB.first) return true;
+  return parsedB.first.startsWith(parsedA.first) || parsedA.first.startsWith(parsedB.first);
+}
+
+/**
+ * Coarse grouping key for a player — surname + first initial only
+ * ("vanveen|g", "krueger|f"). Two spellings of one player always
+ * share it, but so can two different players (Michael vs Matthew
+ * Smith are both "smith|m"), so it is a grouping key, NEVER the
+ * match test: use playersMatch() to decide whether two names are
+ * the same player.
+ */
+export function playerMatchKey(name: string): string {
+  const parsed = parsePlayerName(name);
+  return `${parsed.surname}|${parsed.first ? parsed.first[0] : ""}`;
+}
+
 /** Resolve provider abbreviations such as "Kist C." only when the roster match is unambiguous. */
 export function resolvePlayerName(value: string, roster: string[]) {
   const trimmed = value.trim();
@@ -141,14 +255,19 @@ export function normalizeTournament(name: string | null | undefined): string {
 
 /**
  * Pair key for cross-date matching: normalised tournament + sorted
- * normalised player names, with NO date. The date is checked
- * separately, as a window, by isSameFixture — a pair key alone would
- * treat a rematch weeks later as the same fixture.
+ * coarse player keys (surname + first initial), with NO date. The
+ * date is checked separately, as a window, by isSameFixture — a pair
+ * key alone would treat a rematch weeks later as the same fixture.
+ * Coarse on purpose: two spellings of one player ("Fred Krueger",
+ * "Frederick Krueger") share a key, and so can two different players
+ * who share a surname and first initial — so this key is a grouping
+ * aid only, and isSameFixture applies the stricter playersMatch()
+ * test on top before it calls two fixtures the same.
  */
 export function fixturePairKey(
   f: Pick<SyncFixture, "player_a" | "player_b"> & { tournament: string | null },
 ) {
-  return `${normalizeTournament(f.tournament)}|${[playerKey(f.player_a), playerKey(f.player_b)].sort().join("|")}`;
+  return `${normalizeTournament(f.tournament)}|${[playerMatchKey(f.player_a), playerMatchKey(f.player_b)].sort().join("|")}`;
 }
 
 export type FixtureIdentity = {
@@ -165,13 +284,26 @@ export type FixtureIdentity = {
  * direction, so it does not matter which source dated the match. The
  * external_event_id match (provider ID wins) is checked first wherever
  * it is available and is NOT part of this function.
+ *
+ * "Same pairing" means playersMatch() on both players, in either
+ * order — not exact names. 7 Dec 2026 lesson: the calendar said
+ * "Fred Krueger" where the API said "Frederick Krueger", and the
+ * exact-name match missed it, so the import added the fixture a
+ * second time. A short form, a full name and a bare initial all
+ * count as the same player; two different players who share a
+ * surname and first initial do not (see playersMatch).
  */
 export function isSameFixture(
   existing: FixtureIdentity,
   candidate: FixtureIdentity,
   windowDays: number = FIXTURE_MATCH_WINDOW_DAYS,
 ): boolean {
-  if (fixturePairKey(existing) !== fixturePairKey(candidate)) return false;
+  if (normalizeTournament(existing.tournament) !== normalizeTournament(candidate.tournament)) return false;
+  const sameOrder =
+    playersMatch(existing.player_a, candidate.player_a) && playersMatch(existing.player_b, candidate.player_b);
+  const swapped =
+    playersMatch(existing.player_a, candidate.player_b) && playersMatch(existing.player_b, candidate.player_a);
+  if (!sameOrder && !swapped) return false;
   const gapMs = Math.abs(new Date(existing.starts_at).getTime() - new Date(candidate.starts_at).getTime());
   return gapMs <= windowDays * 86400000;
 }
