@@ -143,6 +143,42 @@ test("same pair on a different date within 3 days is the same fixture", () => {
   expect(missing).toHaveLength(2);
 });
 
+test("a name variant is the same fixture: Fred Krueger is Frederick Krueger", () => {
+  // 7 Dec 2026: the calendar said "Fred Krueger" where the API row
+  // said "Frederick Krueger", and the import added it a second time.
+  // The roster holds the full name, the calendar the short form —
+  // the candidate must still count as already there.
+  const fredIcs = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "BEGIN:VEVENT",
+    "UID:worlds-r1-13dec@cswdarts.co.uk",
+    "DTSTART:20261213T190000Z",
+    "DTEND:20261213T230000Z",
+    "SUMMARY:World Darts Championship: Round 1, 7pm (Sky Sports)",
+    "LOCATION:Alexandra Palace, London",
+    "DESCRIPTION:Order of play: Gian van Veen v Fred Krueger. Best of 5 sets.",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const { start, end } = range("2026-12-13", "2026-12-13");
+  const built = buildCalendarFixtures(
+    parseIcs(fredIcs),
+    ["Gian van Veen", "Frederick Krueger"],
+    start,
+    end,
+    NOW,
+  );
+  expect(built.fixtures).toHaveLength(1);
+  expect(built.fixtures[0]?.player_b).toBe("Fred Krueger");
+  const existing = [
+    { player_a: "Gian van Veen", player_b: "Frederick Krueger", tournament: "World Darts Championship", starts_at: "2026-12-12T02:30:00.000Z" },
+  ];
+  const { missing, alreadyThere } = splitMissingFixtures(built.fixtures, existing);
+  expect(alreadyThere).toBe(1);
+  expect(missing).toHaveLength(0);
+});
+
 test("same pair far apart, or in another tournament, is a different fixture", () => {
   const { start, end } = range("2026-12-11", "2026-12-12");
   const built = buildCalendarFixtures(parseIcs(SAMPLE_ICS), ROSTER, start, end, NOW);
