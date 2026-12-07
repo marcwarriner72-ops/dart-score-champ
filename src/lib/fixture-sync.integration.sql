@@ -66,6 +66,26 @@ BEGIN
   IF counts->>'skipped' <> '1' OR NOT EXISTS (SELECT 1 FROM public.matches WHERE id = fixture_id AND score_a = 5 AND score_b = 3 AND status = 'finished' AND starts_at = '2099-11-22T19:00:00Z') THEN
     RAISE EXCEPTION 'Finished results were modified';
   END IF;
+  -- Name variants (7 Dec 2026): "Fred Krueger" is "Frederick
+  -- Krueger" — a calendar row with the short form must update the
+  -- API row, not insert a second fixture.
+  INSERT INTO public.matches(player_a, player_b, tournament, starts_at)
+  VALUES ('Gian van Veen', 'Frederick Krueger', 'World Darts Championship', '2099-12-12T02:30:00Z')
+  RETURNING id INTO fixture_id;
+  counts := public.sync_darts_fixtures(jsonb_build_array(jsonb_build_object(
+    'player_a', 'Fred Krueger', 'player_b', 'Gian van Veen',
+    'tournament', 'World Darts Championship', 'starts_at', '2099-12-13T19:50:00Z', 'external_event_id', null)));
+  IF counts->>'added' <> '0' OR counts->>'updated' <> '1' THEN RAISE EXCEPTION 'Name-variant duplicate check failed: %', counts; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.matches WHERE id = fixture_id AND player_a = 'Gian van Veen' AND player_b = 'Frederick Krueger' AND starts_at = '2099-12-13T19:50:00Z') THEN
+    RAISE EXCEPTION 'Name-variant upsert must keep the stored full names and new time';
+  END IF;
+  -- Same surname + first initial, different person: "Michael Smith"
+  -- vs "Matthew Smith" must NOT match — a genuinely different
+  -- fixture is added, never merged.
+  counts := public.sync_darts_fixtures(jsonb_build_array(jsonb_build_object(
+    'player_a', 'Matthew Smith', 'player_b', 'Gary Anderson',
+    'tournament', 'World Darts Championship', 'starts_at', '2099-12-13T19:50:00Z', 'external_event_id', null)));
+  IF counts->>'added' <> '1' THEN RAISE EXCEPTION 'Different-player fixture was not added: %', counts; END IF;
   IF has_function_privilege('authenticated', 'public.sync_darts_fixtures(jsonb)', 'EXECUTE') OR has_function_privilege('anon', 'public.sync_darts_fixtures(jsonb)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Fixture RPC must be privileged only';
   END IF;
