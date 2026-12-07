@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { canonicalTournamentName, fixtureDates, fixtureKey, fixturePairKey, fixtureSweepDates, isSameFixture, mapFixture, normalizeTournament, resolvePlayerName, resumeSweepDates, selectFixtureDates } from "./fixture-sync";
+import { canonicalTournamentName, fixtureDates, fixtureKey, fixturePairKey, fixtureSweepDates, isSameFixture, mapFixture, normalizeTournament, playerFirstName, playerMatchKey, playerSurname, playersMatch, resolvePlayerName, resumeSweepDates, selectFixtureDates } from "./fixture-sync";
 
 const now = new Date("2026-11-20T20:35:00Z");
 function event(overrides: Record<string, unknown> = {}) {
@@ -44,6 +44,47 @@ test("windowed matching recognises the 6 fixtures duplicated on 6 Dec 2026", () 
     expect(isSameFixture(existing, candidate)).toBe(true);
     expect(fixturePairKey(existing)).toBe(fixturePairKey(candidate));
   }
+});
+test("name variants match: Fred is Frederick Krueger (the 7 Dec 2026 duplicate)", () => {
+  // Calendar row "Gian van Veen vs Fred Krueger", 13 Dec 19:50, vs
+  // API row "Gian van Veen vs Frederick Krueger", 12 Dec 02:30 —
+  // the 0020 windowed match missed it because "Fred" != "Frederick"
+  // as written, and the import added it a second time.
+  const existing = { player_a: "Gian van Veen", player_b: "Frederick Krueger", tournament: "World Darts Championship", starts_at: "2026-12-12T02:30:00Z" };
+  const candidate = { player_a: "Fred Krueger", player_b: "Gian van Veen", tournament: "World Darts Championship", starts_at: "2026-12-13T19:50:00Z" };
+  expect(isSameFixture(existing, candidate)).toBe(true);
+  expect(playersMatch("Fred Krueger", "Frederick Krueger")).toBe(true);
+  expect(playerMatchKey("Fred Krueger")).toBe(playerMatchKey("Frederick Krueger"));
+  expect(fixturePairKey(existing)).toBe(fixturePairKey(candidate));
+});
+test("short forms, initials and multi-word surnames match; accents are ignored", () => {
+  expect(playersMatch("Chris Dobey", "Christopher Dobey")).toBe(true);
+  expect(playersMatch("Rob Cross", "Robert Cross")).toBe(true);
+  expect(playersMatch("Krueger F.", "Frederick Krueger")).toBe(true);
+  expect(playersMatch("Michael van Gerwen", "M. van Gerwen")).toBe(true);
+  expect(playersMatch("Gian van Veen", "Gian Van Veen")).toBe(true);
+  expect(playersMatch("Jeffrey de Graaf", "Jeff de Graaf")).toBe(true);
+  expect(playersMatch("Daniel Östlund", "Daniel Ostlund")).toBe(true);
+  expect(playersMatch("Krueger, Fred", "Frederick Krueger")).toBe(true);
+  expect(playerSurname("Gian van Veen")).toBe("vanveen");
+  expect(playerSurname("Dimitri Van den Bergh")).toBe("vandenbergh");
+  expect(playerSurname("Jeffrey de Graaf")).toBe("degraaf");
+  expect(playerFirstName("Gian van Veen")).toBe("gian");
+  expect(playerFirstName("Krueger F.")).toBe("f");
+  expect(playerFirstName("van Veen")).toBe("");
+});
+test("same surname and first initial, different first name, is a different player", () => {
+  // The safer behaviour, chosen deliberately: surname + first
+  // initial alone would merge Michael Smith and Matthew Smith.
+  // "Michael" is not a prefix of "Matthew", so they stay apart —
+  // while "Fred" is a prefix of "Frederick", so that pair matches.
+  // (A diminutive that is not a prefix — "Mike" vs "Michael",
+  // "Dave" vs "David" — still misses; no alias table is kept.)
+  expect(playersMatch("Michael Smith", "Matthew Smith")).toBe(false);
+  expect(playersMatch("Gary Anderson", "Gareth Anderson")).toBe(false);
+  expect(playersMatch("Mike Smith", "Michael Smith")).toBe(false);
+  const base = { player_a: "Michael Smith", player_b: "Gary Anderson", tournament: "World Darts Championship", starts_at: "2026-12-11T19:00:00Z" };
+  expect(isSameFixture(base, { ...base, player_a: "Matthew Smith" })).toBe(false);
 });
 test("windowed matching does not match a rematch, another tournament, or a far-apart date", () => {
   const base = { player_a: "Luke Littler", player_b: "Michael van Gerwen", tournament: "World Darts Championship", starts_at: "2026-12-11T19:00:00Z" };
