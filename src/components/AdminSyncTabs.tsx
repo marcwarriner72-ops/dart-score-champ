@@ -1,7 +1,5 @@
 import { useState } from "react";
 import { CsvBulkUpload } from "@/components/CsvBulkUpload";
-import { SyncFixtures } from "@/components/SyncFixtures";
-import { SyncResults } from "@/components/SyncResults";
 import { ForceSync } from "@/components/ForceSync";
 import { CalendarImport } from "@/components/CalendarImport";
 
@@ -47,35 +45,38 @@ export function AdminSyncTabs() {
           <div>
             <h3 className="font-bold">What the app does on its own</h3>
             <p className="text-muted-foreground">
-              You don&apos;t normally need to do anything here. Fixtures come in by themselves every 6 hours,
-              results every 30 minutes, the PDC calendar is checked every morning at 06:00, and players get a
-              nudge 60 minutes before a session if they haven&apos;t predicted yet.
+              You don&apos;t normally need to do anything here. Fixtures come from the PDC calendar — it is
+              checked every morning at 06:00, and you can add more with the Calendar import tab. Results
+              are entered by hand in Admin after each match, and players get a nudge 60 minutes before a
+              session if they haven&apos;t predicted yet.
             </p>
           </div>
           <div>
             <h3 className="font-bold">Which tab is for what</h3>
             <p className="text-muted-foreground">
-              <span className="font-semibold text-foreground">API sync</span> is the normal route — use it
-              first. <span className="font-semibold text-foreground">Calendar import</span> is the fallback
-              for when the API isn&apos;t working.{" "}
+              <span className="font-semibold text-foreground">Calendar import</span> is the route for
+              fixtures now — use it to add matches from the PDC calendar.{" "}
+              <span className="font-semibold text-foreground">API sync</span> only holds the daily
+              calendar check, because the DataSportAPI trial has ended.{" "}
               <span className="font-semibold text-foreground">CSV</span> is for a file you build yourself.
             </p>
           </div>
           <div>
-            <h3 className="font-bold">If the API stops working</h3>
+            <h3 className="font-bold">The API is off</h3>
             <p className="text-muted-foreground">
-              If it says too many requests (429), the app is already pacing itself — at most 6 calls a minute,
-              at least 10 seconds apart, so a full check takes about 5 minutes. Don&apos;t keep pressing Sync;
-              wait and check the result message. If it says the free trial has ended (402), pacing can&apos;t
-              fix it — the DataSportAPI account plan needs checking.
+              The DataSportAPI free trial ended on 7 December 2026, so automatic fixture and results sync
+              is off — the API answers 402 free_trial_ended. Fixtures now come from the PDC calendar
+              (Calendar import tab, or the daily 06:00 check), and results are typed in by hand on each
+              fixture below. If a paid plan ever starts, the same key works again and the API sync can be
+              switched back on.
             </p>
           </div>
           <div>
             <h3 className="font-bold">If the times look wrong</h3>
             <p className="text-muted-foreground">
-              Times from the API and the calendar are staggered estimates, not the real PDC session times —
-              that&apos;s why you sometimes see matches listed through the night. Fix a time with the pencil
-              on the fixture below and the sync will never overwrite it.
+              Times from the calendar are staggered estimates, not the real PDC session times — that&apos;s
+              why you sometimes see matches listed through the night. Fix a time with the pencil on the
+              fixture below and it will never be overwritten.
             </p>
           </div>
           <div>
@@ -91,11 +92,12 @@ export function AdminSyncTabs() {
       {tab === "api" && (
         <div className="px-1 py-1">
           <p className="text-sm text-muted-foreground">
-            This is the normal route. When the API is working, it is the source of truth — fixtures, results
-            and times all come from here.
+            Automatic sync is off. The DataSportAPI free trial ended on 7 December 2026, so the app no
+            longer fetches fixtures or results from the API (it answers 402 free_trial_ended). Fixtures
+            come from the PDC calendar instead — use the Calendar import tab — and results are entered
+            by hand on each fixture below. The daily calendar check below still runs, and it
+            doesn&apos;t use the API.
           </p>
-          <SyncFixtures />
-          <SyncResults />
           <ForceSync />
         </div>
       )}
