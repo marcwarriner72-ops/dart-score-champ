@@ -67,7 +67,7 @@ BEGIN
   counts := public.sync_darts_fixtures(jsonb_build_array(jsonb_build_object(
     'player_a', 'Fixture Sync Test Alpha', 'player_b', 'Fixture Sync Test Beta',
     'starts_at', '2099-11-22T21:00:00Z', 'external_event_id', 'fixture-sync-test:alpha-beta')));
-  IF counts->>'skipped' <> '1' OR NOT EXISTS (SELECT 1 FROM public.matches WHERE id = fixture_id AND score_a = 5 AND score_b = 3 AND status = 'finished' AND starts_at = '2099-11-22T19:00:00Z') THEN
+  IF counts->>'skipped' <> '1' OR NOT EXISTS (SELECT 1 FROM public.matches WHERE id = fixture_id AND score_a = 5 AND score_b = 3 AND status = 'finished' AND starts_at = '2099-11-22T20:00:00Z') THEN
     RAISE EXCEPTION 'Finished results were modified';
   END IF;
   -- Name variants (7 Dec 2026): "Fred Krueger" is "Frederick
