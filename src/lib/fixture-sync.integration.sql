@@ -17,9 +17,13 @@ BEGIN
   VALUES (fixture_id, test_user, 'a', 5, 3, 10) RETURNING id INTO pick_id;
 
   -- Same date and players, reversed API sides and changed start time: update, not insert.
+  -- The sync call uses the SAME tournament ('Sync Test') as the stored fixture:
+  -- migration 0021 only matches within the same normalised tournament, so a
+  -- different tournament name ('Provider Rename') would correctly be a new
+  -- fixture, not an update, and this check would fail with added:1.
   counts := public.sync_darts_fixtures(jsonb_build_array(jsonb_build_object(
     'player_a', 'Fixture Sync Test Beta', 'player_b', 'Fixture Sync Test Alpha',
-    'tournament', 'Provider Rename', 'starts_at', '2099-11-21T21:00:00Z',
+    'tournament', 'Sync Test', 'starts_at', '2099-11-21T21:00:00Z',
     'external_event_id', 'fixture-sync-test:alpha-beta')));
   IF counts->>'added' <> '0' OR counts->>'updated' <> '1' THEN RAISE EXCEPTION 'Date/player duplicate check failed: %', counts; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.matches WHERE id = fixture_id AND player_a = 'Fixture Sync Test Alpha' AND player_b = 'Fixture Sync Test Beta' AND tournament = 'Sync Test' AND starts_at = '2099-11-21T21:00:00Z') THEN
