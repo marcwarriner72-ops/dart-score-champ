@@ -95,7 +95,13 @@ PDC calendar ICS feed — an admin should not have to type them in by hand.
   had staggered past midnight onto the next date — the calendar import
   added them a second time on 6 Dec 2026 (migration 0020, which must
   be applied in Lovable before publishing; Lovable does not run
-  Git-added migrations).
+  Git-added migrations). Names are matched as surname + first name,
+  so a short form ("Fred Krueger"), a full name ("Frederick Krueger")
+  and a bare initial ("F.") count as the same player — the calendar
+  import added a "Fred" duplicate on 7 Dec 2026 because the old
+  exact-name match missed it (migration 0021, same apply-in-Lovable
+  rule). Two different players who share a surname and first initial
+  (Michael Smith vs Matthew Smith) are deliberately NOT merged.
 
 Manual start-time protection is live: migration `0018_protect_manual_start_times.sql`
 applied 5 Dec 2026 (`matches.starts_at_manual` exists), so the admin edit
