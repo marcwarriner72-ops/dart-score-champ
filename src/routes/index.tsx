@@ -60,7 +60,7 @@ function Index() {
           <Link to="/auth">Sign in / Join the league</Link>
         </Button>
         <p className="text-center text-xs text-muted-foreground">
-          Invite-only fun between friends.
+          Open to everyone — no invite code needed.
         </p>
       </div>
     </div>
