@@ -9,7 +9,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "A private darts prediction league for you and your mates. Call the winner, nail the leg score, and top the live leaderboard.",
+          "A darts prediction league for you and your mates. Pick the winner, the score and the 180s — open to everyone, no invite code needed.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
