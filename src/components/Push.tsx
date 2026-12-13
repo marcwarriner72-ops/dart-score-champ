@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Bell, BellOff } from "lucide-react";
@@ -13,6 +13,7 @@ import {
   unsubscribeFromPush,
 } from "@/lib/web-push";
 import { deletePushSubscription, savePushSubscription } from "@/lib/push-subscriptions.functions";
+import { setRemindersEnabled } from "@/lib/reminders";
 
 export const PUSH_PRESETS = [
   "📢 New fixtures are LIVE! Get your predictions in.",
@@ -164,5 +165,82 @@ export function PushAdmin() {
       <p className="text-sm text-muted-foreground">{count ?? 0} players have alerts switched on.</p>
       {PUSH_PRESETS.map((m) => <Button key={m} variant="outline" className="h-auto w-full justify-start whitespace-normal py-3 text-left" disabled={send.isPending} onClick={() => send.mutate(m)}>{m}</Button>)}
     </section>
+  );
+}
+
+const PROMPT_DISMISSED_KEY = "darts:notify-prompt-dismissed";
+const PROMPT_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * One-tap notifications prompt, shown in the app shell.
+ *
+ * Browsers won't let any site turn notifications on by default — every
+ * player has to tap Allow once on their own phone. This banner makes
+ * that a single tap on opening the app instead of hunting through
+ * Quick Settings: "Turn on" requests permission, subscribes this
+ * device for push nudges, switches the nudge opt-in on, and turns
+ * Match Reminders on too. "Not now" snoozes it for a week. It never
+ * shows once nudges are on, on browsers that can't do push, or when
+ * notifications are blocked in the browser (only the player can undo
+ * that, in their browser settings).
+ */
+export function NotificationPrompt() {
+  const qc = useQueryClient();
+  const { data: user } = useSession();
+  const { data: optIn = false, isPending } = useOptIn();
+  const [ready, setReady] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!pushSupported() || !getVapidPublicKey()) return;
+    if (typeof Notification === "undefined" || Notification.permission === "denied") return;
+    const last = Number(localStorage.getItem(PROMPT_DISMISSED_KEY) ?? 0);
+    if (Date.now() - last < PROMPT_SNOOZE_MS) return;
+    setReady(true);
+  }, []);
+
+  if (!user || isPending || optIn || !ready || dismissed) return null;
+
+  async function turnOn() {
+    if (!user) return;
+    setBusy(true);
+    try {
+      const subscription = await subscribeForPush();
+      await savePushSubscription({ data: subscription });
+      const { error } = await supabase
+        .from("push_opt_ins")
+        .upsert({ user_id: user.id, enabled: true, updated_at: new Date().toISOString() });
+      if (error) throw error;
+      setRemindersEnabled(true);
+      qc.setQueryData(["push-opt-in", user.id], true);
+      qc.invalidateQueries({ queryKey: ["push-opt-in"] });
+      toast.success("Match reminders on");
+    } catch (e) {
+      toast.error((e as Error).message);
+      // If they blocked notifications at the browser prompt, stop asking.
+      if (typeof Notification !== "undefined" && Notification.permission === "denied") setDismissed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function notNow() {
+    localStorage.setItem(PROMPT_DISMISSED_KEY, String(Date.now()));
+    setDismissed(true);
+  }
+
+  return (
+    <div className="mx-4 mt-3 flex items-center gap-3 border-2 border-border bg-card p-3 sm:mx-6" role="region" aria-label="Turn on notifications">
+      <Bell className="size-6 shrink-0 text-primary" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold">Turn on match reminders</p>
+        <p className="text-xs text-muted-foreground">Get a nudge before the darts start if you haven&apos;t predicted — even when the app is closed.</p>
+      </div>
+      <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+        <Button size="sm" disabled={busy} onClick={turnOn}>Turn on</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={notNow}>Not now</Button>
+      </div>
+    </div>
   );
 }
