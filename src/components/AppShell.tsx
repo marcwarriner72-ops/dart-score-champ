@@ -9,7 +9,7 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { NextUpStrip, useMatchReminders } from "@/components/MatchReminders";
 import { Button } from "@/components/ui/button";
 import { NewsTicker } from "@/components/News";
-import { usePushListener } from "@/components/Push";
+import { NotificationPrompt, usePushListener } from "@/components/Push";
 import { usePalette } from "@/lib/palette";
 import { QuickSettings } from "@/components/QuickSettings";
 import { HowToPlayGuide } from "@/components/HowToPlayGuide";
@@ -149,6 +149,7 @@ export function AppShell({
 
       <NewsTicker />
       <NextUpStrip />
+      <NotificationPrompt />
 
       <main className="flex-1 px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-4 sm:px-6">{children}</main>
 
