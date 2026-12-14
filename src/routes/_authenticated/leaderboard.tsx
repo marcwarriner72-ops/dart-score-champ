@@ -139,11 +139,20 @@ function LeaderboardPage() {
           className="chalkboard mt-4 w-full rounded-xl p-4 text-left"
           aria-label="Play crowd cheer"
         >
-          <p className="font-display text-xs uppercase tracking-[0.3em] opacity-70">Tonight's leader</p>
-          <p className="chalk-text font-display text-3xl font-bold uppercase">
-            {rows[0]?.display_name}
-          </p>
-          <p className="font-display text-lg text-accent">{rows[0]?.points ?? 0} pts</p>
+          <div className="flex items-center gap-4">
+            <PlayerAvatar
+              path={avatarByUser.get(rows[0]?.user_id ?? "")}
+              name={rows[0]?.display_name}
+              className="size-16 shrink-0 ring-2 ring-accent/60"
+            />
+            <div className="min-w-0">
+              <p className="font-display text-xs uppercase tracking-[0.3em] opacity-70">Tonight's leader</p>
+              <p className="chalk-text truncate font-display text-3xl font-bold uppercase">
+                {rows[0]?.display_name}
+              </p>
+              <p className="font-display text-lg text-accent">{rows[0]?.points ?? 0} pts</p>
+            </div>
+          </div>
         </button>
       )}
 
