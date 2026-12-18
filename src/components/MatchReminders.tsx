@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Timer } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { useMatches, matchFlag, type Match } from "@/lib/league";
+import { isPlaceholderMatch, useMatches, matchFlag, type Match } from "@/lib/league";
 import { hasFired, markFired, notify, remindersEnabled } from "@/lib/reminders";
 
 const WINDOWS: { mins: number; key: string; label: string }[] = [
@@ -12,7 +12,12 @@ const WINDOWS: { mins: number; key: string; label: string }[] = [
 
 function upcoming(matches: Match[], now: number) {
   return matches
-    .filter((m) => m.status === "upcoming" && new Date(m.starts_at).getTime() > now)
+    .filter(
+      (m) =>
+        m.status === "upcoming" &&
+        !isPlaceholderMatch(m) &&
+        new Date(m.starts_at).getTime() > now,
+    )
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
 }
 
