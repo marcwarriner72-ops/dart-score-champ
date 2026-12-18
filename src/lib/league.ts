@@ -296,6 +296,18 @@ export function hasStarted(match: Match) {
   return new Date(match.starts_at).getTime() <= Date.now();
 }
 
+/**
+ * Placeholder fixture for a round whose players and times are not yet
+ * officially confirmed (e.g. "Winner of Aspinall v van Schie"). Mirrors
+ * the merge_placeholder_fixture database trigger: when the real fixture
+ * is imported it merges into the placeholder, replacing the names and
+ * start time. Placeholders show in the fixtures list but cannot be
+ * predicted on until that merge happens.
+ */
+export function isPlaceholderMatch(match: Pick<Match, "player_a" | "player_b">) {
+  return /^winner/i.test(match.player_a) || /^winner/i.test(match.player_b);
+}
+
 export function isArchived(match: Match) {
   return match.status === "finished";
 }
