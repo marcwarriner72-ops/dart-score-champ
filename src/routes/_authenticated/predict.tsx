@@ -8,7 +8,7 @@ import { AppShell } from "@/components/AppShell";
 import { MatchListSkeleton } from "@/components/Skeletons";
 import { EmptyState } from "@/components/EmptyState";
 import { throwDart } from "@/components/DartThrow";
-import { CalendarCheck, ChevronDown } from "lucide-react";
+import { CalendarCheck, ChevronDown, Lock } from "lucide-react";
 import { CountryFlag } from "@/components/CountryFlag";
 import { PushOptIn } from "@/components/Push";
 import {
@@ -16,6 +16,7 @@ import {
   guessCountry,
   hasStarted,
   isLive,
+  isPlaceholderMatch,
   matchFormatLabel,
   matchTournament,
   useMatches,
@@ -73,13 +74,17 @@ function PredictPage() {
   const tournaments = Array.from(new Set(open.map(matchTournament)));
   const inTournament =
     tournament === ALL_TOURNAMENTS ? open : open.filter((m) => matchTournament(m) === tournament);
+  // Placeholder fixtures (next round, players/times unconfirmed) show in
+  // the list but cannot be predicted on yet, so they stay out of the
+  // counts and the "to predict" filter.
+  const predictable = inTournament.filter((m) => !isPlaceholderMatch(m));
   const visible = onlyUnpredicted
-    ? inTournament.filter((m) => !predictions.some((p) => p.match_id === m.id))
+    ? predictable.filter((m) => !predictions.some((p) => p.match_id === m.id))
     : inTournament;
 
-  const remaining = inTournament.filter((m) => !predictions.some((p) => p.match_id === m.id)).length;
-  const done = inTournament.length - remaining;
-  const next = open[0];
+  const remaining = predictable.filter((m) => !predictions.some((p) => p.match_id === m.id)).length;
+  const done = predictable.length - remaining;
+  const next = open.find((m) => !isPlaceholderMatch(m));
 
   const groups = tournaments
     .map((t) => ({ name: t, fixtures: visible.filter((m) => matchTournament(m) === t) }))
@@ -143,7 +148,7 @@ function PredictPage() {
             <p className="mt-1 text-sm text-muted-foreground">
               {remaining === 0
                 ? "Every open fixture is predicted. You can still tweak them until throw-off."
-                : `${done} of ${inTournament.length} predicted so far.`}
+                : `${done} of ${predictable.length} predicted so far.`}
             </p>
             {next && (
               <p className="mt-2 text-xs text-muted-foreground">
@@ -282,6 +287,53 @@ function PredictionCard({
   const when = new Date(match.starts_at);
   const meta = [match.round, match.match_label].filter(Boolean).join(" · ");
   const n180 = guess180s === "" ? null : Number(guess180s);
+
+  // Placeholder fixture: players and times not officially confirmed yet.
+  // Shown so everyone can see the potential pairings, but predicting is
+  // blanked out until the real fixture replaces it.
+  if (isPlaceholderMatch(match)) {
+    return (
+      <div className="relative overflow-hidden rounded-2xl border-2 border-dashed border-slate-700 bg-slate-950/90 shadow-2xl backdrop-blur-md">
+        <div className="border-b border-slate-800 bg-slate-900/50 px-4 pb-3 pt-4">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-primary">
+                <CountryFlag code={match.country ?? guessCountry(match.tournament)} />
+                <span className="truncate">{match.tournament || "Match"}</span>
+              </p>
+              {meta && <p className="mt-0.5 truncate font-display text-lg uppercase leading-tight">{meta}</p>}
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">
+              <Lock className="size-3" /> Locked
+            </span>
+          </div>
+          <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
+            {[
+              ["Date", "TBC"],
+              ["Session", "TBC"],
+              ["Start", "TBC"],
+            ].map(([k, v]) => (
+              <div key={k} className="rounded-lg bg-slate-950/70 px-2 py-1.5">
+                <dt className="text-[9px] font-semibold uppercase tracking-widest text-muted-foreground">{k}</dt>
+                <dd className="truncate text-xs font-bold tabular-nums">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className="p-4">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center">
+            <p className="text-sm font-bold leading-tight text-slate-300">{match.player_a}</p>
+            <span className="text-[10px] font-black text-muted-foreground">VS</span>
+            <p className="text-sm font-bold leading-tight text-slate-300">{match.player_b}</p>
+          </div>
+          <p className="mt-4 flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-xs font-semibold text-amber-200">
+            <Lock className="mt-0.5 size-3.5 shrink-0" />
+            Predictions unlock once all players and times are officially declared and confirmed.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`relative overflow-hidden rounded-2xl border-2 bg-slate-950/90 shadow-2xl backdrop-blur-md ${existing ? "border-emerald-500/70 shadow-[0_0_24px_-6px_rgba(16,185,129,0.55)]" : "border-slate-800"}`}>
