@@ -35,7 +35,10 @@ export function usePlayerPortrait(wikiTitle: string | null) {
       const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle!)}`);
       if (!res.ok) return null;
       const j = (await res.json()) as { thumbnail?: { source: string }; originalimage?: { source: string } };
-      return j.thumbnail?.source?.replace(/\/\d+px-/, "/400px-") ?? j.originalimage?.source ?? null;
+      // Wikimedia only serves standard thumbnail widths (400px returns
+      // HTTP 400, which broke every portrait); 500px is a standard size.
+      const thumb = j.thumbnail?.source.split("?")[0].replace(/\/\d+px-/, "/500px-");
+      return thumb ?? j.originalimage?.source.split("?")[0] ?? null;
     },
   });
 }
