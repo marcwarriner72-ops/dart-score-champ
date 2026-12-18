@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CountryFlag } from "@/components/CountryFlag";
 import { getNextDartsEvent } from "@/lib/sportsdb.functions";
-import { formatDate, matchFormatLabel, type Match } from "@/lib/league";
+import { formatDate, isPlaceholderMatch, matchFormatLabel, type Match } from "@/lib/league";
 
 
 function parts(ms: number) {
@@ -35,7 +35,12 @@ export function NextFixtureCountdown({ matches }: { matches: Match[] }) {
   }, []);
 
   const next = matches
-    .filter((m) => m.status === "upcoming" && new Date(m.starts_at).getTime() > now)
+    .filter(
+      (m) =>
+        m.status === "upcoming" &&
+        !isPlaceholderMatch(m) &&
+        new Date(m.starts_at).getTime() > now,
+    )
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
 
   if (!next) {
