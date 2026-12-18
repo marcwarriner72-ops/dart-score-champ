@@ -4,7 +4,7 @@ import { LogOut, Target, Trophy, ListChecks, MessageCircle, Archive, BookOpen, S
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { useIsAdmin, useMatches, useLiveMatchUpdates, useMyPredictions, useProfile, useSession } from "@/lib/league";
+import { isPlaceholderMatch, useIsAdmin, useMatches, useLiveMatchUpdates, useMyPredictions, useProfile, useSession } from "@/lib/league";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { NextUpStrip, useMatchReminders } from "@/components/MatchReminders";
 import { Button } from "@/components/ui/button";
@@ -86,6 +86,7 @@ export function AppShell({
   const toPredict = matches.filter(
     (m) =>
       m.status === "upcoming" &&
+      !isPlaceholderMatch(m) &&
       new Date(m.starts_at).getTime() > now &&
       !myPicks.some((p) => p.match_id === m.id),
   ).length;
