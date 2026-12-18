@@ -139,13 +139,20 @@ export async function sendMissingPredictionReminders(
   const horizon = new Date(now.getTime() + 6 * 60 * 60 * 1000).toISOString();
   const { data: matches, error: matchesError } = await db
     .from("matches")
-    .select("id,starts_at,tournament,session")
+    .select("id,starts_at,tournament,session,player_a,player_b")
     .eq("status", "upcoming")
     .gt("starts_at", now.toISOString())
     .lte("starts_at", horizon)
     .order("starts_at", { ascending: true });
   if (matchesError) throw new Error("Could not load upcoming matches.");
-  const sessions = groupMatchesIntoSessions(matches ?? []).filter((s) => isSessionDue(s.startsAt, now));
+  // Placeholder fixtures (players/times unconfirmed, names like "Winner
+  // of Aspinall v van Schie") cannot be predicted on, so they never
+  // count towards a missing-predictions nudge. Mirrors the
+  // merge_placeholder_fixture trigger's definition.
+  const predictable = (matches ?? []).filter(
+    (m) => !/^winner/i.test(m.player_a) && !/^winner/i.test(m.player_b),
+  );
+  const sessions = groupMatchesIntoSessions(predictable).filter((s) => isSessionDue(s.startsAt, now));
   summary.sessionsDue = sessions.length;
   summary.sessions = sessions.map((s) => s.key);
   if (!sessions.length) return summary;
