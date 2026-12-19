@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, MapPin, Trophy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { usePlayerPortrait } from "@/lib/pdc-players";
 import { PREMIER_LEAGUE_2027, type PremierLeagueNight } from "@/lib/premier-league";
 
 export const Route = createFileRoute("/_authenticated/premier-league")({
@@ -109,6 +110,7 @@ function PremierLeaguePage() {
                 {countdown(night.date)}
               </span>
             </div>
+            <VenuePhoto night={night} />
             <div className="mt-4 space-y-1.5 text-sm">
               <p className="flex items-center gap-2">
                 <MapPin className="size-4 shrink-0 text-primary" />
@@ -187,5 +189,32 @@ function PremierLeaguePage() {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+/** Venue photo from the arena's Wikipedia page, under the countdown chip. */
+function VenuePhoto({ night }: { night: PremierLeagueNight }) {
+  const { data: src } = usePlayerPortrait(night.venueWiki);
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setLoaded(false);
+    setFailed(false);
+  }, [night.venueWiki]);
+  if (!src || failed) return null;
+  return (
+    <div className="relative mt-3 overflow-hidden rounded-xl border border-primary/25">
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        onLoad={() => setLoaded(true)}
+        onError={() => setFailed(true)}
+        className={`h-44 w-full object-cover transition-opacity duration-500 ${loaded ? "opacity-100" : "opacity-0"}`}
+      />
+      <span className="absolute bottom-2 left-2 rounded-md bg-background/70 px-2 py-0.5 text-[11px] font-bold uppercase tracking-widest backdrop-blur-sm">
+        {night.venue} · {night.city}
+      </span>
+    </div>
   );
 }
