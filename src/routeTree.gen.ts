@@ -21,6 +21,7 @@ import { Route as AuthenticatedLeaderboardRouteImport } from './routes/_authenti
 import { Route as AuthenticatedMediaRouteImport } from './routes/_authenticated/media'
 import { Route as AuthenticatedPdcCalendarRouteImport } from './routes/_authenticated/pdc-calendar'
 import { Route as AuthenticatedPdcPlayersRouteImport } from './routes/_authenticated/pdc-players'
+import { Route as AuthenticatedPremierLeagueRouteImport } from './routes/_authenticated/premier-league'
 import { Route as AuthenticatedPredictRouteImport } from './routes/_authenticated/predict'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
 import { Route as AuthenticatedResultsRouteImport } from './routes/_authenticated/results'
@@ -92,6 +93,11 @@ const AuthenticatedPdcPlayersRoute = AuthenticatedPdcPlayersRouteImport.update({
   path: '/pdc-players',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPremierLeagueRoute = AuthenticatedPremierLeagueRouteImport.update({
+  id: '/premier-league',
+  path: '/premier-league',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPredictRoute = AuthenticatedPredictRouteImport.update({
   id: '/predict',
   path: '/predict',
@@ -152,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/media': typeof AuthenticatedMediaRoute
   '/pdc-calendar': typeof AuthenticatedPdcCalendarRoute
   '/pdc-players': typeof AuthenticatedPdcPlayersRoute
+  '/premier-league': typeof AuthenticatedPremierLeagueRoute
   '/predict': typeof AuthenticatedPredictRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/results': typeof AuthenticatedResultsRoute
@@ -174,6 +181,7 @@ export interface FileRoutesByTo {
   '/media': typeof AuthenticatedMediaRoute
   '/pdc-calendar': typeof AuthenticatedPdcCalendarRoute
   '/pdc-players': typeof AuthenticatedPdcPlayersRoute
+  '/premier-league': typeof AuthenticatedPremierLeagueRoute
   '/predict': typeof AuthenticatedPredictRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/results': typeof AuthenticatedResultsRoute
@@ -198,6 +206,7 @@ export interface FileRoutesById {
   '/_authenticated/media': typeof AuthenticatedMediaRoute
   '/_authenticated/pdc-calendar': typeof AuthenticatedPdcCalendarRoute
   '/_authenticated/pdc-players': typeof AuthenticatedPdcPlayersRoute
+  '/_authenticated/premier-league': typeof AuthenticatedPremierLeagueRoute
   '/_authenticated/predict': typeof AuthenticatedPredictRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/results': typeof AuthenticatedResultsRoute
@@ -222,6 +231,7 @@ export interface FileRouteTypes {
     | '/media'
     | '/pdc-calendar'
     | '/pdc-players'
+    | '/premier-league'
     | '/predict'
     | '/profile'
     | '/results'
@@ -244,6 +254,7 @@ export interface FileRouteTypes {
     | '/media'
     | '/pdc-calendar'
     | '/pdc-players'
+    | '/premier-league'
     | '/predict'
     | '/profile'
     | '/results'
@@ -267,6 +278,7 @@ export interface FileRouteTypes {
     | '/_authenticated/media'
     | '/_authenticated/pdc-calendar'
     | '/_authenticated/pdc-players'
+    | '/_authenticated/premier-league'
     | '/_authenticated/predict'
     | '/_authenticated/profile'
     | '/_authenticated/results'
@@ -377,6 +389,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPdcPlayersRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/premier-league': {
+      id: '/_authenticated/premier-league'
+      path: '/premier-league'
+      fullPath: '/premier-league'
+      preLoaderRoute: typeof AuthenticatedPremierLeagueRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/predict': {
       id: '/_authenticated/predict'
       path: '/predict'
@@ -451,6 +470,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMediaRoute: typeof AuthenticatedMediaRoute
   AuthenticatedPdcCalendarRoute: typeof AuthenticatedPdcCalendarRoute
   AuthenticatedPdcPlayersRoute: typeof AuthenticatedPdcPlayersRoute
+  AuthenticatedPremierLeagueRoute: typeof AuthenticatedPremierLeagueRoute
   AuthenticatedPredictRoute: typeof AuthenticatedPredictRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
   AuthenticatedResultsRoute: typeof AuthenticatedResultsRoute
@@ -465,6 +485,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMediaRoute: AuthenticatedMediaRoute,
   AuthenticatedPdcCalendarRoute: AuthenticatedPdcCalendarRoute,
   AuthenticatedPdcPlayersRoute: AuthenticatedPdcPlayersRoute,
+  AuthenticatedPremierLeagueRoute: AuthenticatedPremierLeagueRoute,
   AuthenticatedPredictRoute: AuthenticatedPredictRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
   AuthenticatedResultsRoute: AuthenticatedResultsRoute,
