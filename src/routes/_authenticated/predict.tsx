@@ -1,7 +1,7 @@
 import { LiveBadge } from "@/components/LiveBadge";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { AppShell } from "@/components/AppShell";
@@ -21,7 +21,9 @@ import {
   matchTournament,
   useMatches,
   useMyPredictions,
+  useProfiles,
   useSession,
+  useVisiblePredictions,
   type Match,
 } from "@/lib/league";
 
@@ -65,11 +67,30 @@ function PredictPage() {
   const { data: user } = useSession();
   const { data: matches = [], isLoading } = useMatches();
   const { data: predictions = [] } = useMyPredictions(user?.id);
+  const { data: visiblePredictions = [] } = useVisiblePredictions();
+  const { data: profiles = [] } = useProfiles();
+  // Tick so the reveal flips the moment a match locks, without a reload.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 10000);
+    return () => clearInterval(t);
+  }, []);
   const [tournament, setTournament] = useState<string>(ALL_TOURNAMENTS);
   const [onlyUnpredicted, setOnlyUnpredicted] = useState(false);
   const [expanded, setExpanded] = useState<Set<string> | null>(null);
 
   const liveNow = matches.filter(isLive);
+  // Pick reveal: matches that have locked (throw-off passed) but not
+  // finished. RLS only lets us see rivals' predictions once a match has
+  // started, and we double-check starts_at here, so nothing can show
+  // before lock. Keep to the last 36 hours so the list stays short.
+  const revealed = matches.filter(
+    (m) =>
+      m.status !== "finished" &&
+      !isPlaceholderMatch(m) &&
+      new Date(m.starts_at).getTime() <= now &&
+      new Date(m.starts_at).getTime() > now - 36 * 60 * 60 * 1000,
+  );
   const open = matches.filter((m) => m.status === "upcoming" && !hasStarted(m));
   const tournaments = Array.from(new Set(open.map(matchTournament)));
   const inTournament =
@@ -120,6 +141,22 @@ function PredictPage() {
               </div>
             );
           })}
+        </section>
+      )}
+      {revealed.length > 0 && (
+        <section className="mb-4 space-y-3" aria-label="Picks revealed">
+          <p className="font-display text-sm font-bold uppercase tracking-[0.2em] text-primary">
+            🔓 Picks revealed — locked at throw-off
+          </p>
+          {revealed.map((m) => (
+            <PickRevealCard
+              key={m.id}
+              match={m}
+              picks={visiblePredictions.filter((p) => p.match_id === m.id)}
+              profiles={profiles}
+              myId={user?.id}
+            />
+          ))}
         </section>
       )}
       <div className="mb-4"><PushOptIn /></div>
@@ -213,6 +250,113 @@ function PredictPage() {
         </>
       )}
     </AppShell>
+  );
+}
+
+/**
+ * Pick reveal moment: once a match locks at throw-off, everyone's picks
+ * flip over like cards. Only ever rendered for matches whose starts_at
+ * has passed (and RLS hides rivals' picks until then anyway).
+ */
+function PickRevealCard({
+  match,
+  picks,
+  profiles,
+  myId,
+}: {
+  match: Match;
+  picks: { user_id: string; predicted_winner: string; score_a: number; score_b: number; guess_180s?: number | null }[];
+  profiles: { id: string; display_name: string | null }[];
+  myId: string | undefined;
+}) {
+  const [flipped, setFlipped] = useState(false);
+  useEffect(() => {
+    // Animate only the first time this phone sees the reveal.
+    const key = `pick-reveal-seen:${match.id}`;
+    let seen = false;
+    try {
+      seen = localStorage.getItem(key) === "1";
+      localStorage.setItem(key, "1");
+    } catch {
+      seen = false;
+    }
+    if (seen) {
+      setFlipped(true);
+      return;
+    }
+    const t = setTimeout(() => setFlipped(true), 60);
+    return () => clearTimeout(t);
+  }, [match.id]);
+
+  const nameOf = (id: string) =>
+    profiles.find((p) => p.id === id)?.display_name ?? "Player";
+  const forA = picks.filter((p) => p.predicted_winner === "a").length;
+  const forB = picks.length - forA;
+  const loneWolf =
+    picks.length >= 3 && (forA === 1 || forB === 1)
+      ? picks.find((p) => p.predicted_winner === (forA === 1 ? "a" : "b"))
+      : undefined;
+  const sorted = [...picks].sort((x, y) =>
+    x.user_id === myId ? -1 : y.user_id === myId ? 1 : nameOf(x.user_id).localeCompare(nameOf(y.user_id)),
+  );
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl border-2 border-primary/50 bg-slate-950/90 shadow-2xl">
+      <div className="border-b border-slate-800 bg-slate-900/50 px-4 py-3">
+        <p className="text-[10px] font-black uppercase tracking-widest text-primary">
+          {match.round ?? match.tournament} · {formatDate(match.starts_at)}
+        </p>
+        <p className="mt-0.5 font-display text-lg uppercase leading-tight">
+          {match.player_a} <span className="text-accent">vs</span> {match.player_b}
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {picks.length === 0
+            ? "No picks in for this one."
+            : `${forA} backed ${match.player_a.split(" ").pop()} · ${forB} backed ${match.player_b.split(" ").pop()}`}
+          {loneWolf && (
+            <span className="font-bold text-amber-300">
+              {" "}· 🐺 {nameOf(loneWolf.user_id)} is the lone wolf!
+            </span>
+          )}
+        </p>
+      </div>
+      <ul className="space-y-2 p-3" style={{ perspective: "600px" }}>
+        {sorted.map((p, i) => {
+          const isLone = loneWolf?.user_id === p.user_id;
+          return (
+            <li
+              key={p.user_id}
+              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 motion-safe:transition-all motion-safe:duration-500 ${
+                isLone
+                  ? "border-amber-400/50 bg-amber-400/10"
+                  : p.user_id === myId
+                    ? "border-emerald-500/50 bg-emerald-500/10"
+                    : "border-slate-800 bg-slate-900/60"
+              }`}
+              style={{
+                transform: flipped ? "rotateX(0deg)" : "rotateX(90deg)",
+                opacity: flipped ? 1 : 0,
+                transitionDelay: `${i * 120}ms`,
+                transformOrigin: "top",
+              }}
+            >
+              <span className="min-w-0 truncate text-sm font-bold">
+                {nameOf(p.user_id)}
+                {p.user_id === myId && <span className="text-emerald-400"> (you)</span>}
+                {isLone && " 🐺"}
+              </span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums">
+                {p.predicted_winner === "a" ? match.player_a : match.player_b}{" "}
+                {p.score_a}–{p.score_b}
+                {p.guess_180s != null && (
+                  <span className="text-muted-foreground"> · {p.guess_180s}×180s</span>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -463,6 +607,9 @@ function PredictionCard({
         >
           {existing ? "✓ Saved — tap to update" : "Lock in prediction"}
         </Button>
+        <p className="mt-2 text-center text-[11px] text-muted-foreground">
+          🔒 Everyone's picks stay hidden, then reveal at throw-off.
+        </p>
       </div>
 
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
