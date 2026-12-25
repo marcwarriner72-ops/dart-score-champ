@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMatches, useProfiles, useVisiblePredictions, matchFormatLabel } from "@/lib/league";
+import { PickDistribution } from "@/components/PickDistribution";
 
 /** Matches that have thrown off but have no result yet, with everyone's picks. */
 export function LiveMatchPredictions() {
@@ -46,6 +47,7 @@ export function LiveMatchPredictions() {
             <p className="mt-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
               Everyone's picks
             </p>
+            <PickDistribution match={m} picks={picks} profiles={profiles} />
             {picks.length === 0 ? (
               <p className="mt-1 text-sm text-muted-foreground">Nobody predicted this one.</p>
             ) : (
