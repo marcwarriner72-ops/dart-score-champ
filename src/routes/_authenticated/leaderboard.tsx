@@ -8,6 +8,7 @@ import { AppShell } from "@/components/AppShell";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { EmptyState } from "@/components/EmptyState";
 import { RowListSkeleton } from "@/components/Skeletons";
+import { LiveSessionScoreboard } from "@/components/LiveSessionScoreboard";
 import {
   useProfiles,
   useSession,
@@ -120,6 +121,10 @@ function LeaderboardPage() {
           </SelectContent>
         </Select>
       )}
+
+      <div className="mt-4">
+        <LiveSessionScoreboard />
+      </div>
 
       {anyLive && (
         <label className="panel mt-4 flex items-center justify-between gap-3 p-3">
