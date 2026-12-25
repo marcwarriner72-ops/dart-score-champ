@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { z } from "zod";
-import { FIXTURE_MATCH_WINDOW_DAYS, canonicalTournamentName, isSameFixture, playersMatch } from "./fixture-sync";
+import { FIXTURE_MATCH_WINDOW_DAYS, canonicalTournamentName, isSameFixture, normalizeTournament, playersMatch } from "./fixture-sync";
 
 const FEED = "https://cswdarts.co.uk/darts-calendar.ics";
 
@@ -128,6 +128,18 @@ export async function runDailySync(db: SupabaseClient<Database>, now = new Date(
     if (error) throw new Error(`Calendar upsert failed: ${error.message}`);
   }
 
+  // 1b. Self-building rounds: create/update locked next-round
+  // placeholders and unlock any whose order of play is now published,
+  // BEFORE today's fixture inserts below — an unlocked placeholder is
+  // then recognised by the dedupe instead of being added twice.
+  // A bracket hiccup must never break the daily fixture sync.
+  let bracket: BracketSummary | null = null;
+  try {
+    bracket = await runBracketRounds(db, events, now);
+  } catch (e) {
+    console.error("bracket rounds check failed", e);
+  }
+
   // 2. Today's fixtures
   const { data: roster } = await db.from("pdc_players").select("name");
   const rosterNames = (roster ?? []).map((p) => p.name);
@@ -197,7 +209,7 @@ export async function runDailySync(db: SupabaseClient<Database>, now = new Date(
     const { error } = await db.from("matches").insert(inserts);
     if (error) throw new Error(`Fixture insert failed: ${error.message}`);
   }
-  return { calendarEvents: rows.length, todaySessions: sessions.length, fixturesAdded: inserts.length };
+  return { calendarEvents: rows.length, todaySessions: sessions.length, fixturesAdded: inserts.length, bracket };
 }
 
 // ---------------------------------------------------------------------------
@@ -434,4 +446,433 @@ export async function runCalendarImport(
     startDate,
     endDate,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Self-building rounds (suggestion 4, approved 25 Dec 2026).
+//
+// Knockout brackets build themselves: when a round's fixtures carry
+// bracket slots, the next round appears automatically as LOCKED
+// placeholders — "Winner of A v B" v "Winner of C v D", visible to
+// everyone, predicting blanked (Marc's standing rule: visibility yes,
+// early advantage no). As each feeder match finishes, its side updates
+// to "Winner: <name>", still locked. A placeholder only unlocks into a
+// real fixture when the PDC calendar feed publishes an order of play
+// naming both players in a session — official players AND times, never
+// a guess. Unlocking updates the placeholder row in place, so nothing
+// duplicates and the bracket slot survives for the round after.
+//
+// Bracket order is stored in external_event_id as
+// "bracket:<round-key>:<slot>" (slot 1 plays slot 2's winner, 3 plays
+// 4, and so on). Fixture order in the table is session order, NOT
+// bracket order, so adjacency is never guessed from start times: a
+// round without slots on every match is left alone. The engine stamps
+// slots on every placeholder it creates, so once a tournament's bracket
+// is seeded (the Worlds third round was, from the published draw on
+// 25 Dec 2026) every later round chains automatically.
+//
+// Triggers: the daily 06:00 sync, the 15-minute reminder cron, saving a
+// result in Admin, and a "Build / unlock next round" Admin button — so
+// an order of play published overnight unlocks picks within ~15
+// minutes for the lads who work nights. Everything is idempotent:
+// re-running creates nothing twice and only writes actual changes.
+// ---------------------------------------------------------------------------
+
+/** Normalised round key for matching: "Quarter-finals" -> "quarter-finals". */
+export function roundKey(round: string | null | undefined): string {
+  return (round ?? "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+/** Canonical label for each round key we know how to progress. */
+const ROUND_LABELS: Record<string, string> = {
+  preliminary: "Preliminary round",
+  "preliminary-round": "Preliminary round",
+  "first-round": "First round",
+  "second-round": "Second round",
+  "third-round": "Third round",
+  "fourth-round": "Fourth round",
+  "round-of-128": "Round of 128",
+  "round-of-64": "Round of 64",
+  "round-of-32": "Round of 32",
+  "round-of-16": "Round of 16",
+  "quarter-finals": "Quarter-finals",
+  "quarter-final": "Quarter-finals",
+  "semi-finals": "Semi-finals",
+  "semi-final": "Semi-finals",
+  final: "Final",
+};
+
+/** The round after this one, or null for the Final / unknown rounds. */
+export function nextRoundLabel(round: string | null | undefined): string | null {
+  const key = roundKey(round);
+  const progression: Record<string, string> = {
+    preliminary: "first-round",
+    "preliminary-round": "first-round",
+    "first-round": "second-round",
+    "second-round": "third-round",
+    "third-round": "fourth-round",
+    "fourth-round": "quarter-finals",
+    "round-of-128": "round-of-64",
+    "round-of-64": "round-of-32",
+    "round-of-32": "round-of-16",
+    "round-of-16": "quarter-finals",
+    "quarter-finals": "semi-finals",
+    "quarter-final": "semi-finals",
+    "semi-finals": "final",
+    "semi-final": "final",
+  };
+  const next = progression[key];
+  return next ? (ROUND_LABELS[next] ?? null) : null;
+}
+
+/** external_event_id stamp carrying a fixture's bracket slot. */
+export function bracketSlotId(round: string, slot: number): string {
+  return `bracket:${roundKey(round)}:${slot}`;
+}
+
+/** Slot number from a bracket stamp, or null if the row has none for this round. */
+export function bracketSlotOf(externalEventId: string | null | undefined, round: string): number | null {
+  const m = /^bracket:([a-z0-9-]+):(\d+)$/.exec(externalEventId ?? "");
+  if (!m || m[1] !== roundKey(round)) return null;
+  const slot = Number(m[2]);
+  return Number.isInteger(slot) && slot > 0 ? slot : null;
+}
+
+export type BracketMatch = {
+  id: string;
+  player_a: string;
+  player_b: string;
+  tournament: string | null;
+  round: string | null;
+  starts_at: string;
+  status: string;
+  score_a: number | null;
+  score_b: number | null;
+  format: string | null;
+  country: string | null;
+  session: string | null;
+  match_label: string | null;
+  external_event_id: string | null;
+  starts_at_manual: boolean | null;
+  archived: boolean | null;
+};
+
+const isPlaceholderName = (name: string) => /^winner/i.test(name.trim());
+export const isBracketPlaceholder = (m: Pick<BracketMatch, "player_a" | "player_b">) =>
+  isPlaceholderName(m.player_a) || isPlaceholderName(m.player_b);
+
+/** Winner's name when a feeder match is finished with a decisive score. */
+export function feederWinner(m: Pick<BracketMatch, "status" | "score_a" | "score_b" | "player_a" | "player_b">): string | null {
+  if (m.status !== "finished" || m.score_a == null || m.score_b == null || m.score_a === m.score_b) return null;
+  return m.score_a > m.score_b ? m.player_a : m.player_b;
+}
+
+/**
+ * One side of a locked placeholder: "Winner: X" once the feeder match
+ * is finished, otherwise "Winner of A v B" so everyone can see the
+ * potential pairing while predicting stays blanked.
+ */
+export function placeholderSideName(feeder: BracketMatch): string {
+  const winner = feederWinner(feeder);
+  return winner ? `Winner: ${winner}` : `Winner of ${feeder.player_a} v ${feeder.player_b}`;
+}
+
+/** Players who could still emerge from one side of a placeholder. */
+function possiblePlayers(feeder: BracketMatch): string[] {
+  const winner = feederWinner(feeder);
+  return winner ? [winner] : [feeder.player_a, feeder.player_b];
+}
+
+/**
+ * App start time for the i-th match (0-based) of a published session:
+ * afternoon sessions (12:30) stagger 12:40/13:40/14:40, evening
+ * sessions (19:00) 19:15/20:15/21:15 — the pattern Marc's hand-set
+ * times already follow. A lone Final keeps its published start.
+ */
+export function sessionMatchStart(sessionStart: Date, indexInSession: number, pairsInSession: number, round: string): Date {
+  if (pairsInSession === 1 && roundKey(round) === "final") return sessionStart;
+  const offsetMinutes = sessionStart.getUTCMinutes() === 30 ? 10 : 15;
+  return new Date(sessionStart.getTime() + (offsetMinutes + indexInSession * 60) * 60000);
+}
+
+export type BracketSummary = {
+  created: number;
+  updated: number;
+  unlocked: number;
+  /** Human-readable state per tournament round the engine looked at. */
+  notes: string[];
+};
+
+async function fetchCalendarEvents(): Promise<IcsEvent[]> {
+  const res = await fetch(FEED, { headers: { Accept: "text/calendar", "User-Agent": "DartsPredictorLeague/1.0" } });
+  if (!res.ok) throw new Error(`Calendar feed unavailable (${res.status})`);
+  return parseIcs(await res.text());
+}
+
+/**
+ * Build/update/unlock next-round placeholders for every active
+ * knockout bracket in the database. Safe to run any time, as often as
+ * the triggers fire: it only writes rows that actually change.
+ *
+ * Unlock rule (never guess): a placeholder becomes a real fixture only
+ * when the calendar feed's order of play for that tournament + round
+ * names a pairing that fits the placeholder's two feeder matches, in a
+ * session that has not started yet. Both players and the session are
+ * then official; the per-match time is the usual session stagger.
+ */
+export async function runBracketRounds(
+  db: SupabaseClient<Database>,
+  events?: IcsEvent[],
+  now = new Date(),
+): Promise<BracketSummary> {
+  const summary: BracketSummary = { created: 0, updated: 0, unlocked: 0, notes: [] };
+  const calendar = events ?? (await fetchCalendarEvents());
+
+  // Roster canonicalisation, same as the daily sync.
+  const { data: roster } = await db.from("pdc_players").select("name");
+  const rosterNames = (roster ?? []).map((p) => p.name);
+  const byNorm = new Map(rosterNames.map((n) => [norm(n), n]));
+  const fixName = (n: string) => {
+    const exact = byNorm.get(norm(n));
+    if (exact) return exact;
+    const candidates = rosterNames.filter((r) => playersMatch(r, n));
+    return candidates.length === 1 ? candidates[0]! : n;
+  };
+
+  const from = new Date(now.getTime() - 45 * 86400000).toISOString();
+  const to = new Date(now.getTime() + 90 * 86400000).toISOString();
+  const { data, error } = await db
+    .from("matches")
+    .select(
+      "id, player_a, player_b, tournament, round, starts_at, status, score_a, score_b, format, country, session, match_label, external_event_id, starts_at_manual, archived",
+    )
+    .gte("starts_at", from)
+    .lt("starts_at", to)
+    .order("starts_at", { ascending: true });
+  if (error) throw new Error(`Bracket check could not read fixtures: ${error.message}`);
+  const matches = ((data ?? []) as BracketMatch[]).filter((m) => !m.archived && m.tournament && m.round);
+
+  // Group by tournament + round.
+  const groups = new Map<string, BracketMatch[]>();
+  for (const m of matches) {
+    const key = `${normalizeTournament(m.tournament)}|${roundKey(m.round)}`;
+    groups.set(key, [...(groups.get(key) ?? []), m]);
+  }
+
+  for (const feeders of groups.values()) {
+    const tournament = feeders[0]!.tournament!;
+    const round = feeders[0]!.round!;
+    const nextLabel = nextRoundLabel(round);
+    if (!nextLabel) continue;
+    // A bracket round is a power of two, all real players (not
+    // placeholders), every match carrying its bracket slot. Anything
+    // else — group stages, unseeded draws, half-imported rounds — is
+    // left exactly as it is; adjacency is never guessed.
+    const n = feeders.length;
+    if (n < 2 || (n & (n - 1)) !== 0) continue;
+    if (feeders.some((m) => isBracketPlaceholder(m))) continue;
+    const bySlot = new Map<number, BracketMatch>();
+    for (const m of feeders) {
+      const slot = bracketSlotOf(m.external_event_id, round);
+      if (slot == null || slot > n || bySlot.has(slot)) { bySlot.clear(); break; }
+      bySlot.set(slot, m);
+    }
+    if (bySlot.size !== n) continue;
+    // Only live brackets: the feeder round must be recent or upcoming.
+    const lastFeederStart = Math.max(...feeders.map((m) => new Date(m.starts_at).getTime()));
+    if (lastFeederStart < now.getTime() - 21 * 86400000) continue;
+
+    const nextKey = `${normalizeTournament(tournament)}|${roundKey(nextLabel)}`;
+    const existingNext = groups.get(nextKey) ?? [];
+    const nextBySlot = new Map<number, BracketMatch>();
+    for (const m of existingNext) {
+      const slot = bracketSlotOf(m.external_event_id, nextLabel);
+      if (slot != null && slot <= n / 2 && !nextBySlot.has(slot)) nextBySlot.set(slot, m);
+    }
+
+    // Calendar sessions for the next round (official days/sessions).
+    const sessions = calendar
+      .filter((e) => {
+        if (e.allDay) return false;
+        const s = splitSummary(e.summary);
+        return (
+          normalizeTournament(canonicalTournamentName(s.tournament)) === normalizeTournament(tournament) &&
+          roundKey(s.round) === roundKey(nextLabel) &&
+          // Ignore stray sessions long before the feeder round ends
+          // (the feed lists a phantom fourth-round session alongside
+          // the last third-round afternoon); the real first session
+          // can overlap the last feeder match, hence the 2h slack.
+          e.start.getTime() >= lastFeederStart - 2 * 3600000
+        );
+      })
+      .sort((a, b) => a.start.getTime() - b.start.getTime());
+
+    // Published order of play, flattened with session + position.
+    const published: { a: string; b: string; sessionStart: Date; index: number; pairs: number }[] = [];
+    for (const s of sessions) {
+      const pairs = parseOrderOfPlay(s.description);
+      pairs.forEach(([a, b], index) =>
+        published.push({ a: fixName(a), b: fixName(b), sessionStart: s.start, index, pairs: pairs.length }),
+      );
+    }
+
+    const perSession = sessions.length ? Math.ceil(n / 2 / sessions.length) : 0;
+    let roundCreated = 0;
+    let roundUpdated = 0;
+    let roundUnlocked = 0;
+
+    for (let slot = 1; slot <= n / 2; slot++) {
+      const feederA = bySlot.get(slot * 2 - 1)!;
+      const feederB = bySlot.get(slot * 2)!;
+      const sideA = placeholderSideName(feederA);
+      const sideB = placeholderSideName(feederB);
+      let row = nextBySlot.get(slot);
+
+      // Adopt an existing next-round row that has no slot stamp yet
+      // (e.g. imported by the daily sync) when it unambiguously fits
+      // this slot's feeders — stamp it instead of duplicating it.
+      if (!row) {
+        const fits = (m: BracketMatch) => {
+          if (nextBySlotHas(nextBySlot, m)) return false;
+          // A side fits a feeder when it names that feeder's pairing
+          // ("Winner of A v B"), its winner ("Winner: X"), or a player
+          // who can still emerge from it. A bare placeholder name that
+          // fits every slot must never adopt the wrong row.
+          const nameFits = (name: string, feeder: BracketMatch) => {
+            const winnerSide = /^winner:\s*(.+)$/i.exec(name.trim());
+            if (winnerSide) return possiblePlayers(feeder).some((p) => playersMatch(p, winnerSide[1]!));
+            const ofSide = /^winner of\s+(.+?)\s+v\s+(.+)$/i.exec(name.trim());
+            if (ofSide) {
+              return (
+                (playersMatch(ofSide[1]!, feeder.player_a) && playersMatch(ofSide[2]!, feeder.player_b)) ||
+                (playersMatch(ofSide[1]!, feeder.player_b) && playersMatch(ofSide[2]!, feeder.player_a))
+              );
+            }
+            if (isPlaceholderName(name)) return false;
+            return possiblePlayers(feeder).some((p) => playersMatch(p, name));
+          };
+          return (
+            (nameFits(m.player_a, feederA) && nameFits(m.player_b, feederB)) ||
+            (nameFits(m.player_a, feederB) && nameFits(m.player_b, feederA))
+          );
+        };
+        const candidates = existingNext.filter(fits);
+        if (candidates.length === 1) {
+          row = candidates[0]!;
+          const { error: stampError } = await db
+            .from("matches")
+            .update({ external_event_id: bracketSlotId(nextLabel, slot) })
+            .eq("id", row.id);
+          if (!stampError) {
+            row = { ...row, external_event_id: bracketSlotId(nextLabel, slot) };
+            nextBySlot.set(slot, row);
+          }
+        }
+      }
+
+      // Create the locked placeholder if this slot has no row yet.
+      if (!row) {
+        let startsAt: Date;
+        if (sessions.length) {
+          const sessionIndex = Math.min(sessions.length - 1, Math.floor((slot - 1) / perSession));
+          const indexInSession = (slot - 1) % perSession;
+          startsAt = sessionMatchStart(sessions[sessionIndex]!.start, indexInSession, perSession, nextLabel);
+        } else {
+          startsAt = new Date(lastFeederStart + 48 * 3600000 + slot * 3600000);
+        }
+        const insert: Database["public"]["Tables"]["matches"]["Insert"] = {
+          player_a: sideA,
+          player_b: sideB,
+          tournament,
+          round: nextLabel,
+          session: null,
+          match_label: `Match ${slot}`,
+          starts_at: startsAt.toISOString(),
+          status: "upcoming",
+          format: feederA.format ?? "sets",
+          country: feederA.country,
+          external_event_id: bracketSlotId(nextLabel, slot),
+          starts_at_manual: true,
+        };
+        const { data: inserted, error: insertError } = await db
+          .from("matches")
+          .insert(insert)
+          .select(
+            "id, player_a, player_b, tournament, round, starts_at, status, score_a, score_b, format, country, session, match_label, external_event_id, starts_at_manual, archived",
+          )
+          .single();
+        if (insertError || !inserted) continue;
+        row = inserted as BracketMatch;
+        nextBySlot.set(slot, row);
+        summary.created++;
+        roundCreated++;
+      }
+
+      if (!isBracketPlaceholder(row)) continue; // already a real fixture
+
+      // Unlock only on a published order of play naming both players.
+      const possA = possiblePlayers(feederA);
+      const possB = possiblePlayers(feederB);
+      const hit = published.find(
+        (p) =>
+          (possA.some((x) => playersMatch(x, p.a)) && possB.some((x) => playersMatch(x, p.b))) ||
+          (possA.some((x) => playersMatch(x, p.b)) && possB.some((x) => playersMatch(x, p.a))),
+      );
+      if (hit) {
+        const startsAt = sessionMatchStart(hit.sessionStart, hit.index, hit.pairs, nextLabel);
+        if (startsAt.getTime() > now.getTime()) {
+          const londonHour = Number(
+            new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Europe/London" }).format(hit.sessionStart),
+          );
+          const { error: unlockError } = await db
+            .from("matches")
+            .update({
+              player_a: hit.a,
+              player_b: hit.b,
+              starts_at: startsAt.toISOString(),
+              session: londonHour < 17 ? "Afternoon" : "Evening",
+              match_label: `Match ${slot}`,
+              starts_at_manual: true,
+            })
+            .eq("id", row.id);
+          if (!unlockError) {
+            summary.unlocked++;
+            roundUnlocked++;
+            continue;
+          }
+        }
+      }
+
+      // Still locked: keep the sides current ("Winner: X" as feeders
+      // finish, back to "Winner of A v B" if a result is re-opened).
+      if (row.player_a !== sideA || row.player_b !== sideB) {
+        const { error: updateError } = await db
+          .from("matches")
+          .update({ player_a: sideA, player_b: sideB })
+          .eq("id", row.id);
+        if (!updateError) {
+          summary.updated++;
+          roundUpdated++;
+        }
+      }
+    }
+
+    const locked = [...nextBySlot.values()].filter((m) => isBracketPlaceholder(m)).length;
+    summary.notes.push(
+      `${tournament} ${nextLabel}: ${n / 2} match${n / 2 === 1 ? "" : "es"}` +
+        (roundCreated ? `, ${roundCreated} locked placeholder${roundCreated === 1 ? "" : "s"} created` : "") +
+        (roundUnlocked ? `, ${roundUnlocked} unlocked from the published order of play` : "") +
+        (roundUpdated ? `, ${roundUpdated} winner name${roundUpdated === 1 ? "" : "s"} updated` : "") +
+        (locked && !roundUnlocked ? `, ${locked} still locked awaiting the official order of play` : ""),
+    );
+  }
+
+  return summary;
+}
+
+function nextBySlotHas(nextBySlot: Map<number, BracketMatch>, m: BracketMatch): boolean {
+  for (const row of nextBySlot.values()) if (row.id === m.id) return true;
+  return false;
 }
