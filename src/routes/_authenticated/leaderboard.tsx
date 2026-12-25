@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Archive, Trophy } from "lucide-react";
+import { Trophy } from "lucide-react";
 import { playCheer } from "@/lib/sound";
 import { provisionalPoints } from "@/lib/live-sync";
 import { Switch } from "@/components/ui/switch";
@@ -36,12 +36,12 @@ export const Route = createFileRoute("/_authenticated/leaderboard")({
       {
         name: "description",
         content:
-          "Live darts standings that reset for every tournament, with an archive of finished tournament tables.",
+          "Live darts standings that reset for every tournament.",
       },
       { property: "og:title", content: "League Table | Darts Predictor League" },
       {
         property: "og:description",
-        content: "Per-tournament darts standings plus an archive of past winners.",
+        content: "Per-tournament darts standings.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -60,7 +60,6 @@ function LeaderboardPage() {
   );
 
   const active = tournaments.filter((t) => t.is_active);
-  const archived = tournaments.filter((t) => !t.is_active);
 
   const [selected, setSelected] = useState<string | null>(null);
   const current = selected ?? active[0]?.tournament ?? tournaments[0]?.tournament ?? "";
@@ -223,45 +222,6 @@ function LeaderboardPage() {
           </ol>
         )}
       </div>
-
-      {archived.length > 0 && (
-        <section className="mt-6">
-          <div className="flex items-center gap-2">
-            <Archive className="size-4 text-muted-foreground" />
-            <h2 className="font-display text-xl font-bold uppercase">Archive</h2>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Finished tournaments keep their final table — tap one to view it.
-          </p>
-          <ul className="mt-2 space-y-2">
-            {archived.map((t) => {
-              const table = perTournament
-                .filter((r) => r.tournament === t.tournament)
-                .slice()
-                .sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
-              const winner = table[0];
-              return (
-                <li key={t.tournament}>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(t.tournament)}
-                    className="panel grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3 text-left"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate font-semibold">{t.tournament}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {t.match_count} match{t.match_count === 1 ? "" : "es"}
-                        {winner ? ` · won by ${winner.display_name}` : ""}
-                      </span>
-                    </span>
-                    <Trophy className="size-4 shrink-0 text-gold" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
 
     </AppShell>
   );
