@@ -33,8 +33,8 @@ function buildGroups(isAdmin: boolean, toPredict: number): NavGroup[] {
       icon: Trophy,
       items: [
         { to: "/leaderboard", icon: Trophy, label: "League Table", short: "Table" },
-        { to: "/history", icon: History, label: "Season Story & History", short: "History" },
         { to: "/rules", icon: BookOpen, label: "Official Rulebook", short: "Rules" },
+        { to: "/history", icon: History, label: "Season Story & History", short: "History" },
       ],
     },
     {
