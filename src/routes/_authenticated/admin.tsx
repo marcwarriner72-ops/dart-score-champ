@@ -10,6 +10,7 @@ import { upsertManualFixtures } from "@/lib/manual-fixtures.functions";
 import { suggestMatchResult } from "@/lib/result-suggestions.functions";
 import { buildBracketRounds } from "@/lib/bracket-rounds.functions";
 import { getJoinCode, setJoinCode } from "@/lib/join-code.functions";
+import { announceMaxEights } from "@/lib/reactions.functions";
 import { normalizeTournament, playersMatch } from "@/lib/fixture-sync";
 import { AdminSyncTabs } from "@/components/AdminSyncTabs";
 import { tournamentFormat } from "@/lib/fixture-format";
@@ -652,6 +653,7 @@ function ResultForm({ match, allMatches }: { match: Match; allMatches: Match[] }
 
 
   const bracketFn = useServerFn(buildBracketRounds);
+  const maxEightFn = useServerFn(announceMaxEights);
   const saveResult = useMutation({
     mutationFn: async () => {
       const sa = Number(a);
@@ -668,6 +670,13 @@ function ResultForm({ match, allMatches }: { match: Match; allMatches: Match[] }
       // unlock anything whose order of play is published. A hiccup
       // here never undoes the saved result — the 15-minute cron and
       // the Admin button run the same check.
+      // Banter chat auto-post for any max-8 (exact + exact 180s).
+      // Idempotent server-side; a hiccup never undoes the result.
+      try {
+        await maxEightFn({ data: { matchId: match.id } });
+      } catch {
+        /* chat auto-post is best-effort */
+      }
       try {
         return await bracketFn();
       } catch {
