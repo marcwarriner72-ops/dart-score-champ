@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImagePlus, MessageCircle, Send, SmilePlus, Trash2, X, ShieldAlert } from "lucide-react";
+import { ImagePlus, MessageCircle, Pin, PinOff, Send, SmilePlus, Trash2, X, ShieldAlert } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { getPinnedMessage, setPinnedMessage } from "@/lib/reactions.functions";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -43,7 +45,7 @@ export const Route = createFileRoute("/_authenticated/chat")({
   }),
 });
 
-const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🎯"];
+const REACTIONS = ["👍", "❤️", "😂", "👏", "🤡", "🔥", "😮", "🎯"];
 const NAME_COLORS = ["text-primary", "text-gold", "text-accent", "text-destructive", "text-chart-2", "text-chart-3", "text-chart-4", "text-chart-5"];
 function nameColor(id: string) {
   let h = 0;
@@ -135,6 +137,25 @@ function ChatPage() {
   });
 
   const { data: profiles = [] } = useProfiles();
+  const fetchPinned = useServerFn(getPinnedMessage);
+  const savePinned = useServerFn(setPinnedMessage);
+  const { data: pinned } = useQuery({
+    queryKey: ["pinned-message"],
+    queryFn: () => fetchPinned(),
+    staleTime: 30_000,
+  });
+  const pinnedMessage = messages.find((m) => m.id === pinned?.messageId) ?? null;
+  async function togglePin(messageId: string) {
+    try {
+      const res = await savePinned({
+        data: { messageId: pinned?.messageId === messageId ? null : messageId },
+      });
+      queryClient.setQueryData(["pinned-message"], res);
+      toast.success(res.messageId ? "Message pinned" : "Message unpinned");
+    } catch {
+      toast.error("Couldn't pin that message");
+    }
+  }
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
   const [clearText, setClearText] = useState("");
@@ -349,6 +370,29 @@ function ChatPage() {
         </Button>
       )}
 
+      {pinnedMessage && (
+        <div className="panel mb-3 flex items-start gap-2 border-primary/50 p-3">
+          <Pin className="mt-0.5 size-4 shrink-0 text-primary" />
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+              Pinned by Marc
+            </p>
+            <p className="whitespace-pre-wrap break-words text-sm font-semibold">
+              {pinnedMessage.content || "📷 Photo"}
+            </p>
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              aria-label="Unpin message"
+              onClick={() => togglePin(pinnedMessage.id)}
+              className="ml-auto shrink-0 text-muted-foreground"
+            >
+              <PinOff className="size-4" />
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex flex-col gap-3 pb-28">
         {isLoading ? (
           <ChatSkeleton />
@@ -417,6 +461,16 @@ function ChatPage() {
                     <button type="button" aria-label="React" onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)}>
                       <SmilePlus className="size-3.5" />
                     </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        aria-label={pinned?.messageId === m.id ? "Unpin message" : "Pin message"}
+                        onClick={() => togglePin(m.id)}
+                        className={pinned?.messageId === m.id ? "text-primary" : undefined}
+                      >
+                        {pinned?.messageId === m.id ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                      </button>
+                    )}
                     {canDelete && (
                       <button type="button" aria-label="Delete message" onClick={() => setToDelete(m)}>
                         <Trash2 className="size-3.5" />
