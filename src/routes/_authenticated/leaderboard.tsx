@@ -9,6 +9,7 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { EmptyState } from "@/components/EmptyState";
 import { RowListSkeleton } from "@/components/Skeletons";
 import { LiveSessionScoreboard } from "@/components/LiveSessionScoreboard";
+import { FixturePosterButton, ShareTableButton } from "@/components/ShareButtons";
 import {
   useProfiles,
   useSession,
@@ -124,6 +125,11 @@ function LeaderboardPage() {
 
       <div className="mt-4">
         <LiveSessionScoreboard />
+      </div>
+
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <ShareTableButton tournament={current} rows={rows} />
+        <FixturePosterButton />
       </div>
 
       {anyLive && (
