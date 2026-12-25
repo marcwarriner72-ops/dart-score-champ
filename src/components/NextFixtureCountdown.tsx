@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { Timer } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { Link } from "@tanstack/react-router";
 import { CountryFlag } from "@/components/CountryFlag";
+import { Button } from "@/components/ui/button";
 import { getNextDartsEvent } from "@/lib/sportsdb.functions";
-import { formatDate, isPlaceholderMatch, matchFormatLabel, type Match } from "@/lib/league";
+import { formatDate, isPlaceholderMatch, matchFlag, matchFormatLabel, type Match } from "@/lib/league";
 
 
 function parts(ms: number) {
@@ -86,26 +88,38 @@ export function NextFixtureCountdown({ matches }: { matches: Match[] }) {
 
 
   const { days, hours, mins, secs } = parts(new Date(next.starts_at).getTime() - now);
+  const meta = [
+    formatDate(next.starts_at),
+    next.tournament,
+    next.round,
+    next.session ? `${next.session} session` : null,
+    matchFormatLabel(next),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <section className="panel p-4">
+    <section className="panel p-4" aria-label="Next fixture countdown">
       <div className="flex items-center gap-2">
         <Timer className="size-4 text-accent" />
         <h2 className="font-display text-xl font-bold uppercase">Next fixture</h2>
+        <span className="ml-auto text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+          Picks lock at throw-off
+        </span>
       </div>
-      <p className="mt-2 truncate font-display text-lg font-bold uppercase">
-        {next.player_a} <span className="text-accent">vs</span> {next.player_b}
+      <p className="mt-2 font-display text-lg font-bold uppercase">
+        {matchFlag(next)} {next.player_a} <span className="text-accent">vs</span> {next.player_b}
       </p>
-      <p className="text-xs text-muted-foreground">
-        {formatDate(next.starts_at)}
-        {next.tournament ? ` · ${next.tournament}` : ""} · {matchFormatLabel(next)}
-      </p>
+      <p className="text-xs text-muted-foreground">{meta}</p>
       <div className="mt-3 grid grid-cols-4 gap-2">
         <Unit value={days} label="Days" />
         <Unit value={hours} label="Hrs" />
         <Unit value={mins} label="Min" />
         <Unit value={secs} label="Sec" />
       </div>
+      <Button asChild variant="secondary" className="mt-3 h-10 w-full">
+        <Link to="/predict">Make your prediction</Link>
+      </Button>
     </section>
   );
 }
