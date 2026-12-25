@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import heroImage from "@/assets/auth-hero.jpg";
+import { useServerFn } from "@tanstack/react-start";
+import { verifyJoinCode } from "@/lib/join-code.functions";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -27,6 +29,8 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const verifyCode = useServerFn(verifyJoinCode);
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
 
@@ -41,6 +45,11 @@ function AuthPage() {
     setLoading(true);
     try {
       if (mode === "signup") {
+        const { ok } = await verifyCode({ data: { code: joinCode } });
+        if (!ok) {
+          toast.error("That join code isn't right — ask Marc for the join code.");
+          return;
+        }
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -87,7 +96,7 @@ function AuthPage() {
         {mode === "signin" ? "Welcome back" : "Join the league"}
       </h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        {mode === "signin" ? "Sign in to make your picks." : "Create an account to start predicting."}
+        {mode === "signin" ? "Sign in to make your picks." : "Invite-only — enter the join code Marc gave you."}
       </p>
 
       {sent ? (
@@ -109,6 +118,23 @@ function AuthPage() {
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="Nickname on the leaderboard"
               />
+            </div>
+          )}
+          {mode === "signup" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="join-code">Join code</Label>
+              <Input
+                id="join-code"
+                required
+                autoComplete="off"
+                autoCapitalize="characters"
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value)}
+                placeholder="Ask Marc for the join code"
+              />
+              <p className="text-xs text-muted-foreground">
+                Invite-only league — you need the join code from Marc to create an account.
+              </p>
             </div>
           )}
           <div className="space-y-1.5">
@@ -179,7 +205,7 @@ function AuthPage() {
           <li>
             <span className="font-semibold text-foreground">£10 a man, winner takes all.</span>
           </li>
-          <li>Free to join — just a display name, email and password. No invite code needed.</li>
+          <li>Invite-only — ask Marc for the join code, then sign up with a display name, email and password.</li>
         </ul>
       </section>
     </div>
