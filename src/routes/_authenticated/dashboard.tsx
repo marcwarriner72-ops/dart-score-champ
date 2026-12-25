@@ -92,15 +92,15 @@ function Dashboard() {
       </section>
 
       <div className="mt-4">
+        <TodaySummary matches={matches} predictions={predictions} />
+      </div>
+
+      <div className="mt-4">
         <LiveSessionScoreboard />
       </div>
 
       <div className="mt-3">
         <FixturePosterButton />
-      </div>
-
-      <div className="mt-4">
-        <TodaySummary matches={matches} predictions={predictions} />
       </div>
 
       {champion && (
