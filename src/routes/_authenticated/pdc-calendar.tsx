@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import ICAL from "ical.js";
@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, MapPin, Clock } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { fetchPdcIcs } from "@/lib/pdc-calendar.functions";
+import { upcomingSeasonEvents } from "@/lib/season-calendar";
 
 export const Route = createFileRoute("/_authenticated/pdc-calendar")({
   head: () => ({
@@ -101,7 +102,8 @@ function PdcCalendarPage() {
   const listed = selected ? byDay.get(dayKey(selected)) ?? [] : monthEvents;
 
   return (
-    <AppShell title="PDC Calendar" subtitle="Live tour schedule · updates automatically">
+    <AppShell title="PDC Calendar" subtitle="Season calendar · live tour schedule">
+      <SeasonCalendar />
       <div className="panel p-3">
         <div className="mb-3 flex items-center justify-between">
           <Button variant="ghost" size="icon" aria-label="Previous month" onClick={() => { setSelected(null); setCursor(new Date(year, month - 1, 1)); }}>
@@ -168,5 +170,75 @@ function PdcCalendarPage() {
         ))}
       </div>
     </AppShell>
+  );
+}
+
+/**
+ * Season calendar (Marc, 25 Dec 2026): the big televised events of
+ * 2027 with confirmed dates, next comp highlighted. Dates checked
+ * against the PDC's published 2027 calendar; TBC stays TBC.
+ */
+function SeasonCalendar() {
+  const events = upcomingSeasonEvents();
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? events : events.slice(0, 6);
+  return (
+    <section className="panel mb-4 p-3">
+      <h2 className="font-display text-2xl uppercase">Season calendar 2027</h2>
+      <p className="text-xs text-muted-foreground">
+        The big televised events. Fixtures appear in the app once each draw is officially
+        confirmed — nothing is guessed.
+      </p>
+      <div className="mt-3 space-y-2">
+        {shown.map((e, i) => {
+          const inner = (
+            <>
+              <div className="min-w-0">
+                <p className="truncate font-bold">
+                  {e.name}
+                  {i === 0 ? (
+                    <span className="ml-2 rounded-full bg-primary/20 px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
+                      Next up
+                    </span>
+                  ) : null}
+                </p>
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <MapPin className="size-3 shrink-0" />
+                  <span className="truncate">{e.venue}</span>
+                </p>
+              </div>
+              <span className="shrink-0 text-right">
+                <span className="block font-display text-lg font-bold text-gold">{e.label}</span>
+                <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  {e.kind}
+                </span>
+              </span>
+            </>
+          );
+          const cls = `flex items-center justify-between gap-3 rounded-lg border-l-4 p-3 ${
+            i === 0 ? "border-l-gold bg-gold/10" : "border-l-primary bg-secondary/50"
+          }`;
+          return e.to ? (
+            <Link key={e.name} to={e.to} className={cls}>
+              {inner}
+            </Link>
+          ) : (
+            <div key={e.name} className={cls}>
+              {inner}
+            </div>
+          );
+        })}
+      </div>
+      {events.length > 6 ? (
+        <Button
+          type="button"
+          variant="secondary"
+          className="mt-3 h-10 w-full"
+          onClick={() => setShowAll((v) => !v)}
+        >
+          {showAll ? "Show fewer" : `Show all ${events.length} events`}
+        </Button>
+      ) : null}
+    </section>
   );
 }
