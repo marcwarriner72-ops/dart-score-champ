@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { z } from "zod";
-import { FIXTURE_MATCH_WINDOW_DAYS, canonicalTournamentName, isSameFixture } from "./fixture-sync";
+import { FIXTURE_MATCH_WINDOW_DAYS, canonicalTournamentName, isSameFixture, playersMatch } from "./fixture-sync";
 
 const FEED = "https://cswdarts.co.uk/darts-calendar.ics";
 
@@ -130,15 +130,30 @@ export async function runDailySync(db: SupabaseClient<Database>, now = new Date(
 
   // 2. Today's fixtures
   const { data: roster } = await db.from("pdc_players").select("name");
-  const byNorm = new Map((roster ?? []).map((p) => [norm(p.name), p.name]));
-  const fix = (n: string) => byNorm.get(norm(n)) ?? n;
+  const rosterNames = (roster ?? []).map((p) => p.name);
+  const byNorm = new Map(rosterNames.map((n) => [norm(n), n]));
+  // Canonicalise spelling variants too ("Fred Krueger" -> the roster's
+  // "Frederick Krueger", accents ignored), but only on an unambiguous
+  // surname + first-name-prefix match.
+  const fix = (n: string) => {
+    const exact = byNorm.get(norm(n));
+    if (exact) return exact;
+    const candidates = rosterNames.filter((r) => playersMatch(r, n));
+    return candidates.length === 1 ? candidates[0]! : n;
+  };
 
+  // Dedupe with the same windowed, variant-tolerant matching the
+  // calendar import uses (isSameFixture: surname + first-name prefix,
+  // accents normalised, same tournament, within 3 days). The old
+  // exact-full-name, same-day check is what let a spelling variant
+  // through as a duplicate fixture.
+  const windowMs = FIXTURE_MATCH_WINDOW_DAYS * 86400000;
   const { data: existing } = await db
     .from("matches")
-    .select("player_a, player_b")
-    .gte("starts_at", todayStart.toISOString())
-    .lt("starts_at", todayEnd.toISOString());
-  const seen = new Set((existing ?? []).map((m) => [norm(m.player_a), norm(m.player_b)].sort().join("|")));
+    .select("player_a, player_b, tournament, starts_at")
+    .gte("starts_at", new Date(todayStart.getTime() - windowMs).toISOString())
+    .lt("starts_at", new Date(todayEnd.getTime() + windowMs).toISOString());
+  const known = [...(existing ?? [])];
 
   const inserts: Database["public"]["Tables"]["matches"]["Insert"][] = [];
   const sessions = events.filter((e) => !e.allDay && e.start >= todayStart && e.start < todayEnd);
@@ -151,9 +166,15 @@ export async function runDailySync(db: SupabaseClient<Database>, now = new Date(
     const session = londonHour < 17 ? "Afternoon" : "Evening";
     pairs.forEach(([a, b], i) => {
       const pa = fix(a), pb = fix(b);
-      const key = [norm(pa), norm(pb)].sort().join("|");
-      if (seen.has(key)) return;
-      seen.add(key);
+      const startsAt = new Date(s.start.getTime() + i * 25 * 60000);
+      const candidate = {
+        player_a: pa,
+        player_b: pb,
+        tournament: canonicalTournamentName(tournament),
+        starts_at: startsAt.toISOString(),
+      };
+      if (known.some((m) => isSameFixture(m, candidate))) return;
+      known.push(candidate);
       inserts.push({
         player_a: pa,
         player_b: pb,
@@ -166,7 +187,7 @@ export async function runDailySync(db: SupabaseClient<Database>, now = new Date(
         round,
         session,
         match_label: `Match ${i + 1}`,
-        starts_at: new Date(s.start.getTime() + i * 25 * 60000).toISOString(),
+        starts_at: startsAt.toISOString(),
         format: formatFor(tournament, s.description),
         country: countryFor(s.location),
       });
@@ -270,7 +291,12 @@ export function buildCalendarFixtures(
   pastSkipped: number;
 } {
   const byNorm = new Map(roster.map((n) => [norm(n), n]));
-  const fix = (n: string) => byNorm.get(norm(n)) ?? n;
+  const fix = (n: string) => {
+    const exact = byNorm.get(norm(n));
+    if (exact) return exact;
+    const candidates = roster.filter((r) => playersMatch(r, n));
+    return candidates.length === 1 ? candidates[0]! : n;
+  };
   const fixtures: CalendarImportFixture[] = [];
   let sessions = 0;
   let sessionsWithoutOrderOfPlay = 0;
