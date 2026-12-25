@@ -7,6 +7,8 @@ import { ChevronDown, Pencil, RotateCcw, Trash2, Unlock, Users } from "lucide-re
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { upsertManualFixtures } from "@/lib/manual-fixtures.functions";
+import { suggestMatchResult } from "@/lib/result-suggestions.functions";
+import { normalizeTournament, playersMatch } from "@/lib/fixture-sync";
 import { AdminSyncTabs } from "@/components/AdminSyncTabs";
 import { tournamentFormat } from "@/lib/fixture-format";
 import { ManagePlayers, ProxyPredictions } from "@/components/AdminPlayers";
@@ -231,7 +233,10 @@ function AdminPage() {
           : true,
     )
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-  const finished = (statusFilter === "all" ? visible : [])
+  // Finished fixtures are ALWAYS in the Archive below, whatever the
+  // filter tab says — hiding them behind "All" is what trapped Marc
+  // when a wrong result (Noppert v Hood, 22 Dec 2026) needed fixing.
+  const finished = visible
     .filter((m) => m.status === "finished")
     .sort((a, b) => new Date(b.starts_at).getTime() - new Date(a.starts_at).getTime());
   const archiveGroups: { name: string; matches: Match[] }[] = [];
@@ -285,7 +290,7 @@ function AdminPage() {
           <p className="text-sm text-muted-foreground">No active fixtures.</p>
         )}
         {active.map((m) => (
-          <ResultForm key={m.id} match={m} />
+          <ResultForm key={m.id} match={m} allMatches={matches} />
         ))}
       </div>
 
@@ -309,7 +314,7 @@ function AdminPage() {
                 {g.name} · {g.matches.length}
               </h3>
               {g.matches.map((m) => (
-                <ResultForm key={m.id} match={m} />
+                <ResultForm key={m.id} match={m} allMatches={matches} />
               ))}
             </div>
           ))}
@@ -535,7 +540,7 @@ function NewMatchForm() {
   );
 }
 
-function ResultForm({ match }: { match: Match }) {
+function ResultForm({ match, allMatches }: { match: Match; allMatches: Match[] }) {
   const queryClient = useQueryClient();
   const [a, setA] = useState(match.score_a === null ? "" : String(match.score_a));
   const [b, setB] = useState(match.score_b === null ? "" : String(match.score_b));
@@ -579,7 +584,7 @@ function ResultForm({ match }: { match: Match }) {
     mutationFn: async () => {
       const sa = Number(a);
       const sb = Number(b);
-      if (a === "" || b === "") throw new Error("Enter both leg scores");
+      if (a === "" || b === "") throw new Error("Enter both set scores");
       if (sa === sb) throw new Error("A darts match can't end level");
       const { error } = await supabase
         .from("matches")
@@ -633,7 +638,7 @@ function ResultForm({ match }: { match: Match }) {
     mutationFn: async () => {
       const { error } = await supabase
         .from("matches")
-        .update({ status: "upcoming", score_a: null, score_b: null })
+        .update({ status: "upcoming", score_a: null, score_b: null, total_180s: null })
         .eq("id", match.id);
       if (error) throw error;
     },
@@ -641,6 +646,7 @@ function ResultForm({ match }: { match: Match }) {
       setConfirmReopen(false);
       setA("");
       setB("");
+      setT180("");
       toast.success("Fixture re-opened");
       invalidate();
     },
@@ -648,8 +654,73 @@ function ResultForm({ match }: { match: Match }) {
   });
 
 
+  const suggestFn = useServerFn(suggestMatchResult);
+  const suggest = useMutation({
+    mutationFn: async () =>
+      suggestFn({ data: { player_a: match.player_a, player_b: match.player_b } }),
+    onSuccess: (result) => {
+      if (!result.found) {
+        toast.error("No finished result found for this match yet — enter it by hand.");
+        return;
+      }
+      // Pre-fill only. Nothing is saved until Marc taps Save result
+      // and confirms, so a suggestion can never overwrite a result
+      // he entered himself.
+      setA(String(result.score_a));
+      setB(String(result.score_b));
+      if (result.total_180s != null) setT180(String(result.total_180s));
+      toast.success(
+        `Suggested ${result.score_a}–${result.score_b}${result.total_180s != null ? `, ${result.total_180s} × 180s` : " (no 180s found — add them)"} — check it, then Save result.`,
+      );
+    },
+    onError: () => toast.error("Could not fetch a suggestion — enter the result by hand."),
+  });
+
   const remove = useMutation({
     mutationFn: async () => {
+      // Deleting a fixture used to cascade-delete every prediction on
+      // it, unrecoverably (Powelly's pick, 14 Dec 2026). Now: if a
+      // duplicate of this fixture survives, predictions move to it;
+      // if predictions exist and there is no survivor, deletion is
+      // blocked instead of destroying them.
+      const { data: preds, error: predError } = await supabase
+        .from("predictions")
+        .select("id, user_id")
+        .eq("match_id", match.id);
+      if (predError) throw predError;
+      if (preds && preds.length > 0) {
+        const survivor = allMatches.find(
+          (m) =>
+            m.id !== match.id &&
+            normalizeTournament(m.tournament) === normalizeTournament(match.tournament) &&
+            Math.abs(new Date(m.starts_at).getTime() - new Date(match.starts_at).getTime()) <=
+              3 * 86400000 &&
+            ((playersMatch(m.player_a, match.player_a) && playersMatch(m.player_b, match.player_b)) ||
+              (playersMatch(m.player_a, match.player_b) && playersMatch(m.player_b, match.player_a))),
+        );
+        if (!survivor) {
+          throw new Error(
+            `${preds.length} prediction${preds.length === 1 ? "" : "s"} on this fixture and no duplicate to move them to — deletion blocked so nobody loses their pick.`,
+          );
+        }
+        const { data: survivorPreds, error: survivorError } = await supabase
+          .from("predictions")
+          .select("user_id")
+          .eq("match_id", survivor.id);
+        if (survivorError) throw survivorError;
+        const alreadyPicked = new Set((survivorPreds ?? []).map((p) => p.user_id));
+        const movable = preds.filter((p) => !alreadyPicked.has(p.user_id));
+        if (movable.length > 0) {
+          const { error: moveError } = await supabase
+            .from("predictions")
+            .update({ match_id: survivor.id })
+            .in("id", movable.map((p) => p.id));
+          if (moveError) throw moveError;
+        }
+        // Picks whose owner already predicted on the survivor stay
+        // behind and go with the duplicate — the survivor's pick is
+        // the one that counts, so nobody loses a scoring prediction.
+      }
       const { error } = await supabase.from("matches").delete().eq("id", match.id);
       if (error) throw error;
     },
@@ -823,30 +894,41 @@ function ResultForm({ match }: { match: Match }) {
 
 
 
-      <div className="mt-3 flex items-center gap-2">
-        <Input
-          inputMode="numeric"
-          className="h-11 w-14 text-center font-display text-xl"
-          value={a}
-          onChange={(e) => setA(e.target.value.replace(/\D/g, "").slice(0, 2))}
-          aria-label={`Legs for ${match.player_a}`}
-        />
-        <span className="text-muted-foreground">–</span>
-        <Input
-          inputMode="numeric"
-          className="h-11 w-14 text-center font-display text-xl"
-          value={b}
-          onChange={(e) => setB(e.target.value.replace(/\D/g, "").slice(0, 2))}
-          aria-label={`Legs for ${match.player_b}`}
-        />
-        <Input
-          inputMode="numeric"
-          className="h-11 w-16 text-center font-display text-xl"
-          value={t180}
-          onChange={(e) => setT180(e.target.value.replace(/\D/g, "").slice(0, 2))}
-          aria-label="Total 180s in this match"
-          placeholder="180s"
-        />
+      <div className="mt-3 flex items-end gap-2">
+        <div className="space-y-1">
+          <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Sets</Label>
+          <Input
+            inputMode="numeric"
+            className="h-11 w-14 text-center font-display text-xl"
+            value={a}
+            onChange={(e) => setA(e.target.value.replace(/\D/g, "").slice(0, 2))}
+            aria-label={`Sets for ${match.player_a}`}
+          />
+        </div>
+        <span className="pb-2.5 text-muted-foreground">–</span>
+        <div className="space-y-1">
+          <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Sets</Label>
+          <Input
+            inputMode="numeric"
+            className="h-11 w-14 text-center font-display text-xl"
+            value={b}
+            onChange={(e) => setB(e.target.value.replace(/\D/g, "").slice(0, 2))}
+            aria-label={`Sets for ${match.player_b}`}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+            Total 180s (both players)
+          </Label>
+          <Input
+            inputMode="numeric"
+            className="h-11 w-16 text-center font-display text-xl"
+            value={t180}
+            onChange={(e) => setT180(e.target.value.replace(/\D/g, "").slice(0, 2))}
+            aria-label="Total 180s, both players"
+            placeholder="180s"
+          />
+        </div>
         <Button
           className="ml-auto h-11 font-bold uppercase transition-transform active:scale-95"
           onClick={() => setConfirmResult(true)}
@@ -855,6 +937,16 @@ function ResultForm({ match }: { match: Match }) {
           {match.status === "finished" ? "Update" : "Save result"}
         </Button>
       </div>
+      {match.status !== "finished" && started && (
+        <Button
+          variant="secondary"
+          className="mt-2 h-10 w-full font-bold uppercase"
+          disabled={suggest.isPending}
+          onClick={() => suggest.mutate()}
+        >
+          {suggest.isPending ? "Fetching…" : "Fetch suggested result"}
+        </Button>
+      )}
 
       <AdminPredictions match={match} />
 
@@ -882,7 +974,7 @@ function ResultForm({ match }: { match: Match }) {
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="Delete this fixture?"
-        description={`${match.player_a} vs ${match.player_b} and every prediction on it will be removed. This can't be undone.`}
+        description={`${match.player_a} vs ${match.player_b} will be removed. Predictions on it move to a duplicate fixture if one exists; if there is none, deletion is blocked so nobody loses their pick.`}
         onConfirm={() => remove.mutate()}
       />
       <ConfirmDialog
