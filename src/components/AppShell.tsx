@@ -1,6 +1,6 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { LogOut, Target, Trophy, ListChecks, MessageCircle, Archive, BookOpen, Settings, Wrench, ChevronUp, Tv, Swords, Users, CalendarDays, UserRound, MonitorPlay, Crown } from "lucide-react";
+import { LogOut, Target, Trophy, ListChecks, MessageCircle, Archive, BookOpen, Settings, Wrench, ChevronUp, Tv, Swords, Users, CalendarDays, UserRound, MonitorPlay, Crown, History } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -33,6 +33,7 @@ function buildGroups(isAdmin: boolean, toPredict: number): NavGroup[] {
       icon: Trophy,
       items: [
         { to: "/leaderboard", icon: Trophy, label: "League Table", short: "Table" },
+        { to: "/history", icon: History, label: "Season Story & History", short: "History" },
         { to: "/rules", icon: BookOpen, label: "Official Rulebook", short: "Rules" },
       ],
     },
