@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { RowListSkeleton } from "@/components/Skeletons";
 import { LiveSessionScoreboard } from "@/components/LiveSessionScoreboard";
 import { FixturePosterButton, ShareTableButton } from "@/components/ShareButtons";
+import { PlayerCards } from "@/components/PlayerCards";
 import {
   useProfiles,
   useSession,
@@ -234,6 +235,7 @@ function LeaderboardPage() {
         )}
       </div>
 
+      <PlayerCards />
     </AppShell>
   );
 }
