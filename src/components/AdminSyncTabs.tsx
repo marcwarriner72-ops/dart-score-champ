@@ -1,4 +1,8 @@
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { buildBracketRounds } from "@/lib/bracket-rounds.functions";
 import { CsvBulkUpload } from "@/components/CsvBulkUpload";
 import { ForceSync } from "@/components/ForceSync";
 import { CalendarImport } from "@/components/CalendarImport";
@@ -20,6 +24,21 @@ const TABS: { id: SyncTab; label: string }[] = [
  */
 export function AdminSyncTabs() {
   const [tab, setTab] = useState<SyncTab>("how");
+  const queryClient = useQueryClient();
+  const bracketFn = useServerFn(buildBracketRounds);
+  const bracket = useMutation({
+    mutationFn: async () => bracketFn(),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["matches"] });
+      const parts: string[] = [];
+      if (result.created) parts.push(`${result.created} locked placeholder${result.created === 1 ? "" : "s"} created`);
+      if (result.updated) parts.push(`${result.updated} winner name${result.updated === 1 ? "" : "s"} updated`);
+      if (result.unlocked) parts.push(`${result.unlocked} unlocked — picks open`);
+      toast.success(parts.length ? `Next round: ${parts.join(", ")}.` : "Next round already up to date.");
+      for (const note of result.notes) toast.message(note);
+    },
+    onError: () => toast.error("Could not run the next-round check — try again in a minute."),
+  });
 
   return (
     <section className="panel mt-6 space-y-3 p-3">
@@ -80,11 +99,23 @@ export function AdminSyncTabs() {
             </p>
           </div>
           <div>
-            <h3 className="font-bold">Later rounds</h3>
+            <h3 className="font-bold">Later rounds build themselves</h3>
             <p className="text-muted-foreground">
-              A later-round match only appears once both players are known — the draw can&apos;t name a
-              quarter-finalist before the earlier round is played.
+              The next round appears on its own as locked placeholders — &ldquo;Winner of Littler v
+              Williams v Winner of Dekker v Doets&rdquo; — so everyone can see the potential pairings,
+              but nobody can predict until the official order of play names both players and their
+              session. As results go in, each side updates to the winner&apos;s name, still locked.
+              The check runs every 15 minutes, at 06:00, and whenever you save a result; this button
+              runs it right now.
             </p>
+            <button
+              type="button"
+              disabled={bracket.isPending}
+              onClick={() => bracket.mutate()}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50"
+            >
+              {bracket.isPending ? "Checking…" : "Build / unlock next round"}
+            </button>
           </div>
         </div>
       )}
