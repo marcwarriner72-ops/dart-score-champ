@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { upsertManualFixtures } from "@/lib/manual-fixtures.functions";
 import { suggestMatchResult } from "@/lib/result-suggestions.functions";
+import { buildBracketRounds } from "@/lib/bracket-rounds.functions";
 import { normalizeTournament, playersMatch } from "@/lib/fixture-sync";
 import { AdminSyncTabs } from "@/components/AdminSyncTabs";
 import { tournamentFormat } from "@/lib/fixture-format";
@@ -580,6 +581,7 @@ function ResultForm({ match, allMatches }: { match: Match; allMatches: Match[] }
   };
 
 
+  const bracketFn = useServerFn(buildBracketRounds);
   const saveResult = useMutation({
     mutationFn: async () => {
       const sa = Number(a);
@@ -591,11 +593,28 @@ function ResultForm({ match, allMatches }: { match: Match; allMatches: Match[] }
         .update({ score_a: sa, score_b: sb, status: "finished", total_180s: t180 === "" ? null : Number(t180) })
         .eq("id", match.id);
       if (error) throw error;
+      // Self-building rounds: this result may complete a feeder match,
+      // so refresh locked next-round placeholders ("Winner: X") and
+      // unlock anything whose order of play is published. A hiccup
+      // here never undoes the saved result — the 15-minute cron and
+      // the Admin button run the same check.
+      try {
+        return await bracketFn();
+      } catch {
+        return null;
+      }
     },
-    onSuccess: () => {
+    onSuccess: (bracket) => {
       setConfirmResult(false);
       throwDart("Result saved");
       toast.success("Result saved");
+      if (bracket && bracket.unlocked > 0) {
+        toast.success(
+          `${bracket.unlocked} next-round match${bracket.unlocked === 1 ? "" : "es"} unlocked — picks are open.`,
+        );
+      } else if (bracket && bracket.created > 0) {
+        toast.success("Next round built — locked until the official order of play.");
+      }
       invalidate();
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not save result"),
