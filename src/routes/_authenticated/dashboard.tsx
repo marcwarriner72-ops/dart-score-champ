@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { NextFixtureCountdown } from "@/components/NextFixtureCountdown";
 import { LiveMatchPredictions } from "@/components/LiveMatchPredictions";
 import { TodaySummary } from "@/components/TodaySummary";
+import { LiveSessionScoreboard } from "@/components/LiveSessionScoreboard";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
@@ -88,6 +89,10 @@ function Dashboard() {
           {hasActive && currentTournament ? currentTournament : "None running"}
         </h2>
       </section>
+
+      <div className="mt-4">
+        <LiveSessionScoreboard />
+      </div>
 
       <div className="mt-4">
         <TodaySummary matches={matches} predictions={predictions} />
