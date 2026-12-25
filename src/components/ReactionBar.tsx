@@ -1,0 +1,61 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { getReactions, toggleReaction, REACTION_EMOJIS } from "@/lib/reactions.functions";
+
+/**
+ * Emoji reactions (27) on a finished result (`match:<id>`) or a
+ * revealed pick (`pick:<predictionId>`). One shared query fetches
+ * every reaction once; tapping toggles your own (tap same emoji to
+ * remove, different emoji to swap). Server enforces lock/finished
+ * rules, so this bar is only rendered where reactions are open.
+ */
+export function ReactionBar({ target, label }: { target: string; label: string }) {
+  const queryClient = useQueryClient();
+  const fetchReactions = useServerFn(getReactions);
+  const toggle = useServerFn(toggleReaction);
+  const { data } = useQuery({
+    queryKey: ["reactions"],
+    queryFn: () => fetchReactions(),
+    staleTime: 30_000,
+  });
+  const entry = data?.reactions?.[target];
+  const counts = entry?.counts ?? {};
+  const mine = entry?.mine ?? null;
+
+  const react = useMutation({
+    mutationFn: (emoji: (typeof REACTION_EMOJIS)[number]) =>
+      toggle({ data: { target, emoji } }),
+    onSuccess: (res) => queryClient.setQueryData(["reactions"], res),
+    onError: () => toast.error("Couldn't save reaction"),
+  });
+
+  return (
+    <div className="flex flex-wrap items-center gap-1" aria-label={`Reactions to ${label}`}>
+      {REACTION_EMOJIS.map((emoji) => {
+        const n = counts[emoji] ?? 0;
+        const active = mine === emoji;
+        return (
+          <button
+            key={emoji}
+            type="button"
+            aria-label={`React ${emoji} to ${label}`}
+            aria-pressed={active}
+            disabled={react.isPending}
+            onClick={() => react.mutate(emoji)}
+            className={`flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-xs transition-transform active:scale-90 ${
+              active
+                ? "border-primary bg-primary/20"
+                : n > 0
+                  ? "border-border bg-secondary/70"
+                  : "border-transparent opacity-50 hover:opacity-100"
+            }`}
+          >
+            <span>{emoji}</span>
+            {n > 0 && <span className="text-[10px] font-bold tabular-nums">{n}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
