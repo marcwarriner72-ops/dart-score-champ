@@ -14,6 +14,7 @@ import { normalizeTournament, playersMatch } from "@/lib/fixture-sync";
 import { AdminSyncTabs } from "@/components/AdminSyncTabs";
 import { tournamentFormat } from "@/lib/fixture-format";
 import { ManagePlayers, ProxyPredictions } from "@/components/AdminPlayers";
+import { LeagueBackupButton, WhosStillToPredict } from "@/components/AdminExtras";
 import { CompetitionReset } from "@/components/CompetitionReset";
 import { AppShell } from "@/components/AppShell";
 import { CountryFlag } from "@/components/CountryFlag";
@@ -251,6 +252,7 @@ function AdminPage() {
 
   return (
     <AppShell title="Admin" subtitle="Fixtures and results">
+      <WhosStillToPredict />
       <ProxyPredictions />
       <NewMatchForm />
       <AdminSyncTabs />
@@ -325,6 +327,7 @@ function AdminPage() {
 
       <CompetitionReset />
 
+      <LeagueBackupButton />
       <JoinCodeAdmin />
       <ManagePlayers />
       <AdminManager currentUserId={user?.id} />
