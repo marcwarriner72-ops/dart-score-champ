@@ -151,7 +151,8 @@ export function AppShell({
       ) : null}
 
       <NewsTicker />
-      <NextUpStrip />
+      {/* Dashboard has the merged Next fixture card, so no duplicate strip there. */}
+      {pathname === "/dashboard" ? null : <NextUpStrip />}
       <NotificationPrompt />
 
       <main className="flex-1 px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-4 sm:px-6">{children}</main>
