@@ -9,6 +9,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { upsertManualFixtures } from "@/lib/manual-fixtures.functions";
 import { suggestMatchResult } from "@/lib/result-suggestions.functions";
 import { buildBracketRounds } from "@/lib/bracket-rounds.functions";
+import { getJoinCode, setJoinCode } from "@/lib/join-code.functions";
 import { normalizeTournament, playersMatch } from "@/lib/fixture-sync";
 import { AdminSyncTabs } from "@/components/AdminSyncTabs";
 import { tournamentFormat } from "@/lib/fixture-format";
@@ -324,6 +325,7 @@ function AdminPage() {
 
       <CompetitionReset />
 
+      <JoinCodeAdmin />
       <ManagePlayers />
       <AdminManager currentUserId={user?.id} />
 
@@ -333,6 +335,71 @@ function AdminPage() {
   );
 }
 
+
+/** Invite-only joining: show/change the join code new signups need. */
+function JoinCodeAdmin() {
+  const getCode = useServerFn(getJoinCode);
+  const saveCode = useServerFn(setJoinCode);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    getCode()
+      .then((r) => setCurrent(r.code))
+      .catch(() => setCurrent(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function onSave() {
+    const code = draft.trim().toUpperCase().replace(/\s+/g, "");
+    if (code.length < 3) {
+      toast.error("Join code must be at least 3 characters");
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await saveCode({ data: { code } });
+      setCurrent(r.code);
+      setDraft("");
+      toast.success(`Join code changed to ${r.code}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save the join code");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel mt-6 space-y-2 p-4">
+      <h2 className="font-display text-xl font-bold uppercase">Join code</h2>
+      <p className="text-xs text-muted-foreground">
+        Invite-only: new players need this code to create an account. Existing
+        players just sign in as normal — changing the code does not affect them.
+      </p>
+      <p className="text-sm">
+        Current code:{" "}
+        <span className="font-mono text-base font-bold tracking-widest text-primary">
+          {current ?? "…"}
+        </span>
+      </p>
+      <div className="flex gap-2">
+        <Input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="New join code"
+          autoComplete="off"
+          autoCapitalize="characters"
+          className="h-10"
+          aria-label="New join code"
+        />
+        <Button className="h-10" disabled={busy || !draft.trim()} onClick={onSave}>
+          {busy ? "Saving…" : "Change code"}
+        </Button>
+      </div>
+    </section>
+  );
+}
 
 function AdminManager({ currentUserId }: { currentUserId: string | undefined }) {
   const queryClient = useQueryClient();
