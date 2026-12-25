@@ -11,6 +11,7 @@ import { throwDart } from "@/components/DartThrow";
 import { CalendarCheck, ChevronDown, Lock } from "lucide-react";
 import { CountryFlag } from "@/components/CountryFlag";
 import { PushOptIn } from "@/components/Push";
+import { PickDistribution } from "@/components/PickDistribution";
 import {
   formatDate,
   guessCountry,
@@ -309,16 +310,7 @@ function PickRevealCard({
         <p className="mt-0.5 font-display text-lg uppercase leading-tight">
           {match.player_a} <span className="text-accent">vs</span> {match.player_b}
         </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {picks.length === 0
-            ? "No picks in for this one."
-            : `${forA} backed ${match.player_a.split(" ").pop()} · ${forB} backed ${match.player_b.split(" ").pop()}`}
-          {loneWolf && (
-            <span className="font-bold text-amber-300">
-              {" "}· 🐺 {nameOf(loneWolf.user_id)} is the lone wolf!
-            </span>
-          )}
-        </p>
+        <PickDistribution match={match} picks={picks as never} profiles={profiles} />
       </div>
       <ul className="space-y-2 p-3" style={{ perspective: "600px" }}>
         {sorted.map((p, i) => {
