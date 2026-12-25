@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { ChevronDown, Crown, Flame, Target, Trophy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { HallOfFame } from "@/components/HallOfFame";
 import {
   bonus180s,
   predictionPoints,
@@ -213,6 +214,8 @@ function HistoryPage() {
           </table>
         </div>
       </section>
+
+      <HallOfFame tournament={current} />
 
       <section className="mb-4 border-2 border-border bg-card">
         <button type="button" onClick={() => setShowDays(!showDays)} className="flex w-full items-center justify-between p-3 text-left">
