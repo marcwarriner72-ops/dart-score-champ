@@ -6,7 +6,8 @@ import { Link } from "@tanstack/react-router";
 import { CountryFlag } from "@/components/CountryFlag";
 import { Button } from "@/components/ui/button";
 import { getNextDartsEvent } from "@/lib/sportsdb.functions";
-import { formatDate, isPlaceholderMatch, matchFlag, matchFormatLabel, type Match } from "@/lib/league";
+import { formatDate, isPlaceholderMatch, matchFormatLabel, type Match } from "@/lib/league";
+import { PlayerFlag } from "@/components/PlayerFlag";
 
 
 function parts(ms: number) {
@@ -108,7 +109,8 @@ export function NextFixtureCountdown({ matches }: { matches: Match[] }) {
         </span>
       </div>
       <p className="mt-2 font-display text-lg font-bold uppercase">
-        {matchFlag(next)} {next.player_a} <span className="text-accent">vs</span> {next.player_b}
+        <PlayerFlag name={next.player_a} /> {next.player_a}{" "}
+        <span className="text-accent">vs</span> <PlayerFlag name={next.player_b} /> {next.player_b}
       </p>
       <p className="text-xs text-muted-foreground">{meta}</p>
       <div className="mt-3 grid grid-cols-4 gap-2">
