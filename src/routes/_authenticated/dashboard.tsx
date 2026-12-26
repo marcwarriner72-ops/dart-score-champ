@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { PartyPopper, Target, Trophy } from "lucide-react";
+import { ChevronDown, PartyPopper, Target, Trophy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   formatDate,
   predictionPoints,
@@ -16,7 +16,7 @@ import { NextFixtureCountdown } from "@/components/NextFixtureCountdown";
 import { LiveMatchPredictions } from "@/components/LiveMatchPredictions";
 import { TodaySummary } from "@/components/TodaySummary";
 import { LiveSessionScoreboard } from "@/components/LiveSessionScoreboard";
-import { FixturePosterButton } from "@/components/ShareButtons";
+import { FixturePosterButton, ShareTableButton } from "@/components/ShareButtons";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
@@ -40,6 +40,7 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 });
 
 function Dashboard() {
+  const [moreOpen, setMoreOpen] = useState(false);
   const { data: user } = useSession();
   const { data: matches = [] } = useMatches();
   const { data: predictions = [] } = useMyPredictions(user?.id);
@@ -82,25 +83,11 @@ function Dashboard() {
       title="Dashboard"
       subtitle={hasActive && currentTournament ? currentTournament : "Waiting for the next competition"}
     >
-      <section className="panel p-4">
-        <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-          Current competition
-        </p>
-        <h2 className="font-display text-2xl font-bold uppercase">
-          {hasActive && currentTournament ? currentTournament : "None running"}
-        </h2>
-      </section>
-
-      <div className="mt-4">
-        <TodaySummary matches={matches} predictions={predictions} />
-      </div>
+      {/* Declutter (26 Dec): three headline cards, everything else folded under More. */}
+      <TodaySummary matches={matches} predictions={predictions} />
 
       <div className="mt-4">
         <LiveSessionScoreboard />
-      </div>
-
-      <div className="mt-3">
-        <FixturePosterButton />
       </div>
 
       {champion && (
@@ -119,71 +106,92 @@ function Dashboard() {
         <NextFixtureCountdown matches={matches} />
       </div>
 
-      <div className="mt-4">
-        <LiveMatchPredictions />
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <ShareTableButton tournament={currentTournament ?? ""} rows={board} compact />
+        <FixturePosterButton compact />
+        <Button
+          type="button"
+          variant="secondary"
+          className="h-10 gap-1.5 px-2 text-xs"
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((v) => !v)}
+        >
+          More
+          <ChevronDown className={`size-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+        </Button>
       </div>
 
-      <section className="panel mt-4 p-4">
-        <div className="flex items-center gap-2">
-          <Target className="size-4 text-accent" />
-          <h2 className="font-display text-xl font-bold uppercase">Last match played</h2>
-        </div>
-        {finished.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">No results in yet.</p>
-        ) : (
-          <ul className="mt-3 space-y-2">
-            {finished.map((m) => {
-              const pts = predictionPoints(m, predictions.find((p) => p.match_id === m.id));
-              return (
-                <li key={m.id} className="rounded-lg bg-secondary/50 p-3">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-                    <p className="truncate text-sm font-semibold">
-                      {m.player_a} <span className="text-muted-foreground">vs</span> {m.player_b}
-                    </p>
-                    <span className="shrink-0 font-display text-lg font-bold">
-                      {m.score_a}–{m.score_b}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {formatDate(m.starts_at)} ·{" "}
-                    {pts === null ? (
-                      "No prediction"
-                    ) : (
-                      <span className={pts > 0 ? "text-primary" : "text-accent"}>
-                        You scored {pts} pt{pts === 1 ? "" : "s"}
-                      </span>
-                    )}
-                  </p>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+      {moreOpen && (
+        <>
+          <div className="mt-4">
+            <LiveMatchPredictions />
+          </div>
 
-      <section className="panel mt-4 p-4">
-        <div className="flex items-center gap-2">
-          <Trophy className="size-4 text-gold" />
-          <h2 className="font-display text-xl font-bold uppercase">League table</h2>
-        </div>
-        <ul className="mt-3 space-y-2">
-          {board.slice(0, 3).map((row, i) => (
-            <li key={row.user_id} className="flex items-center justify-between text-sm">
-              <span className="truncate">
-                <span className="mr-2 font-display text-lg text-gold">{i + 1}</span>
-                {row.display_name}
-              </span>
-              <span className="font-bold">{row.points ?? 0}</span>
-            </li>
-          ))}
-          {board.length === 0 && (
-            <li className="text-sm text-muted-foreground">Nobody on the board yet.</li>
-          )}
-        </ul>
-        <Button asChild variant="secondary" className="mt-3 h-10 w-full">
-          <Link to="/leaderboard">Full leaderboard</Link>
-        </Button>
-      </section>
+          <section className="panel mt-4 p-4">
+            <div className="flex items-center gap-2">
+              <Target className="size-4 text-accent" />
+              <h2 className="font-display text-xl font-bold uppercase">Last match played</h2>
+            </div>
+            {finished.length === 0 ? (
+              <p className="mt-2 text-sm text-muted-foreground">No results in yet.</p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {finished.map((m) => {
+                  const pts = predictionPoints(m, predictions.find((p) => p.match_id === m.id));
+                  return (
+                    <li key={m.id} className="rounded-lg bg-secondary/50 p-3">
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+                        <p className="truncate text-sm font-semibold">
+                          {m.player_a} <span className="text-muted-foreground">vs</span> {m.player_b}
+                        </p>
+                        <span className="shrink-0 font-display text-lg font-bold">
+                          {m.score_a}–{m.score_b}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {formatDate(m.starts_at)} ·{" "}
+                        {pts === null ? (
+                          "No prediction"
+                        ) : (
+                          <span className={pts > 0 ? "text-primary" : "text-accent"}>
+                            You scored {pts} pt{pts === 1 ? "" : "s"}
+                          </span>
+                        )}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="panel mt-4 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Trophy className="size-4 text-gold" />
+                <h2 className="font-display text-xl font-bold uppercase">League table</h2>
+              </div>
+              <Link to="/leaderboard" className="text-xs font-bold uppercase tracking-wide text-primary">
+                Full table →
+              </Link>
+            </div>
+            <ul className="mt-3 space-y-2">
+              {board.slice(0, 5).map((row, i) => (
+                <li key={row.user_id} className="flex items-center justify-between text-sm">
+                  <span className="truncate">
+                    <span className="mr-2 font-display text-lg text-gold">{i + 1}</span>
+                    {row.display_name}
+                  </span>
+                  <span className="font-bold">{row.points ?? 0}</span>
+                </li>
+              ))}
+              {board.length === 0 && (
+                <li className="text-sm text-muted-foreground">Nobody on the board yet.</li>
+              )}
+            </ul>
+          </section>
+        </>
+      )}
     </AppShell>
   );
 }
