@@ -18,40 +18,30 @@ type NavItem = { to: string; icon: typeof Target; label: string; short: string; 
 type NavGroup = { label: string; icon: typeof Target; items: NavItem[] };
 
 function buildGroups(isAdmin: boolean, toPredict: number): NavGroup[] {
+  // Declutter (26 Dec): Start menu grouped Play / Watch / Me.
+  // Tab bars are derived separately below so Table/Rules/History order is kept.
   return [
-    { label: "Home", icon: Target, items: [{ to: "/dashboard", icon: Target, label: "League Dashboard", short: "Dashboard" }] },
     {
-      label: "Matches",
-      icon: Swords,
+      label: "Play",
+      icon: Target,
       items: [
+        { to: "/dashboard", icon: Target, label: "League Dashboard", short: "Dashboard" },
         { to: "/predict", icon: ListChecks, label: "Make Predictions", short: "Predict", badge: toPredict },
+        { to: "/leaderboard", icon: Trophy, label: "League Table", short: "Table" },
+        { to: "/rules", icon: BookOpen, label: "Official Rulebook", short: "Rules" },
+        { to: "/history", icon: History, label: "Season Story & History", short: "History" },
         { to: "/results", icon: Archive, label: "Results & Archive", short: "Results" },
       ],
     },
     {
-      label: "Standings",
-      icon: Trophy,
+      label: "Watch",
+      icon: Tv,
       items: [
-        { to: "/leaderboard", icon: Trophy, label: "League Table", short: "Table" },
-        { to: "/rules", icon: BookOpen, label: "Official Rulebook", short: "Rules" },
-        { to: "/history", icon: History, label: "Season Story & History", short: "History" },
-      ],
-    },
-    {
-      label: "Lounge",
-      icon: Users,
-      items: [
-        { to: "/chat", icon: MessageCircle, label: "Live Chatroom", short: "Chat" },
-        { to: "/media", icon: Tv, label: "Sports Media Dock", short: "Media" },
-      ],
-    },
-    {
-      label: "PDC Center",
-      icon: CalendarDays,
-      items: [
-        { to: "/pdc-calendar", icon: CalendarDays, label: "PDC Calendar", short: "Calendar" },
         { to: "/pdc-players", icon: UserRound, label: "PDC Players", short: "Players" },
         { to: "/premier-league", icon: Crown, label: "Premier League", short: "Premier League" },
+        { to: "/pdc-calendar", icon: CalendarDays, label: "PDC Calendar", short: "Calendar" },
+        { to: "/chat", icon: MessageCircle, label: "Live Chatroom", short: "Chat" },
+        { to: "/media", icon: Tv, label: "Sports Media Dock", short: "Media" },
       ],
     },
     {
@@ -63,6 +53,25 @@ function buildGroups(isAdmin: boolean, toPredict: number): NavGroup[] {
       ],
     },
   ];
+}
+
+function tabGroupFor(pathname: string, groups: NavGroup[]): NavGroup {
+  const find = (to: string) => groups.flatMap((g) => g.items).find((i) => i.to === to)!;
+  if (["/leaderboard", "/rules", "/history"].some((to) => pathname.startsWith(to))) {
+    return { label: "Standings", icon: Trophy, items: [find("/leaderboard"), find("/rules"), find("/history")] };
+  }
+  if (["/predict", "/results"].some((to) => pathname.startsWith(to))) {
+    return { label: "Matches", icon: Swords, items: [find("/predict"), find("/results")] };
+  }
+  if (["/pdc-calendar", "/pdc-players", "/premier-league"].some((to) => pathname.startsWith(to))) {
+    return { label: "PDC Center", icon: CalendarDays, items: [find("/pdc-calendar"), find("/pdc-players"), find("/premier-league")] };
+  }
+  if (["/chat", "/media"].some((to) => pathname.startsWith(to))) {
+    return { label: "Lounge", icon: Users, items: [find("/chat"), find("/media")] };
+  }
+  const group = groups.find((g) => g.items.some((i) => pathname.startsWith(i.to))) ?? groups[0]!;
+  const item = group.items.find((i) => pathname.startsWith(i.to)) ?? group.items[0]!;
+  return { label: group.label, icon: group.icon, items: [item] };
 }
 
 export function AppShell({
@@ -96,7 +105,7 @@ export function AppShell({
   usePushListener();
 
   const groups = buildGroups(!!isAdmin, toPredict);
-  const activeGroup: NavGroup = groups.find((g) => g.items.some((i) => pathname.startsWith(i.to))) ?? groups[0]!;
+  const activeGroup: NavGroup = tabGroupFor(pathname, groups);
   const activeItem: NavItem = activeGroup.items.find((i) => pathname.startsWith(i.to)) ?? activeGroup.items[0]!;
 
   async function signOut() {
@@ -230,7 +239,7 @@ function Taskbar({
                       </Link>
                     );
                   })}
-                  {group.label === "Standings" ? (
+                  {group.label === "Play" ? (
                     <button
                       type="button"
                       onClick={() => { setOpen(false); setGuide(true); }}
