@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Trophy } from "lucide-react";
+import { ChevronDown, Trophy } from "lucide-react";
 import { playCheer } from "@/lib/sound";
 import { provisionalPoints } from "@/lib/live-sync";
 import { Switch } from "@/components/ui/switch";
@@ -53,6 +53,7 @@ export const Route = createFileRoute("/_authenticated/leaderboard")({
 });
 
 function LeaderboardPage() {
+  const [moreOpen, setMoreOpen] = useState(false);
   const { data: user } = useSession();
   const { data: perTournament = [], isLoading } = useTournamentLeaderboard();
   const { data: tournaments = [] } = useTournaments();
@@ -123,15 +124,6 @@ function LeaderboardPage() {
           </SelectContent>
         </Select>
       )}
-
-      <div className="mt-4">
-        <LiveSessionScoreboard />
-      </div>
-
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <ShareTableButton tournament={current} rows={rows} />
-        <FixturePosterButton />
-      </div>
 
       {anyLive && (
         <label className="panel mt-4 flex items-center justify-between gap-3 p-3">
@@ -235,7 +227,29 @@ function LeaderboardPage() {
         )}
       </div>
 
-      <PlayerCards />
+      <div className="mt-4">
+        <LiveSessionScoreboard />
+      </div>
+
+      <button
+        type="button"
+        aria-expanded={moreOpen}
+        onClick={() => setMoreOpen((v) => !v)}
+        className="panel mt-4 flex h-11 w-full items-center justify-center gap-2 font-display text-sm font-bold uppercase tracking-wider"
+      >
+        More — share &amp; player cards
+        <ChevronDown className={`size-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+      </button>
+
+      {moreOpen && (
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <ShareTableButton tournament={current} rows={rows} compact />
+            <FixturePosterButton compact />
+          </div>
+          <PlayerCards />
+        </>
+      )}
     </AppShell>
   );
 }
