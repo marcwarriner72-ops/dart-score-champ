@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Crown } from "lucide-react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { PlayerFlag } from "@/components/PlayerFlag";
 import {
   isPlaceholderMatch,
   matchTournament,
@@ -222,7 +223,9 @@ export function LiveSessionScoreboard() {
                 <Clock className="size-5 shrink-0 text-muted-foreground" aria-label="Still to play" />
               )}
               <span className={`min-w-0 flex-1 truncate ${isDone ? "font-semibold" : ""}`}>
-                {m.player_a} <span className="text-muted-foreground">v</span> {m.player_b}
+                <PlayerFlag name={m.player_a} /> {m.player_a}{" "}
+                <span className="text-muted-foreground">v</span> <PlayerFlag name={m.player_b} />{" "}
+                {m.player_b}
               </span>
               {isDone ? (
                 <span className="shrink-0 font-display text-lg font-bold tabular-nums">
