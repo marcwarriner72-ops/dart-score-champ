@@ -6,6 +6,8 @@
  * sent through the phone share sheet with a download fallback.
  */
 
+import { playerFlagSrc } from "@/lib/player-flags";
+
 const W = 1080;
 const H = 1350; // 4:5 — sits nicely in WhatsApp
 
@@ -177,6 +179,18 @@ export async function makeTableImage(opts: {
 
 export type PosterFixture = { time: string; a: string; b: string; note?: string };
 
+/** Bundled SVG flag as an image for canvas; null if unknown player. */
+function loadFlag(name: string): Promise<HTMLImageElement | null> {
+  const src = playerFlagSrc(name);
+  if (!src) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
 export async function makePosterImage(opts: {
   tournament: string;
   dateLabel: string;
@@ -197,6 +211,7 @@ export async function makePosterImage(opts: {
   const fixtures = opts.fixtures.slice(0, 8);
   const top = 340;
   const rowH = Math.min(124, (H - top - 190) / Math.max(fixtures.length, 1));
+  const flagImgs = await Promise.all(fixtures.map(async (f) => [await loadFlag(f.a), await loadFlag(f.b)] as const));
   fixtures.forEach((f, i) => {
     const y = top + i * rowH;
     ctx.fillStyle = GREEN_PANEL;
@@ -213,24 +228,47 @@ export async function makePosterImage(opts: {
 
     const nameX = 265;
     const nameW = W - nameX - 105;
+    const [flagA, flagB] = flagImgs[i];
+    const FLAG_W = 48;
+    const FLAG_GAP = 12;
+    const flagSpace = (img: HTMLImageElement | null) => (img ? FLAG_W + FLAG_GAP : 0);
+    const drawFlag = (img: HTMLImageElement | null, x: number, cy: number) => {
+      if (img) ctx.drawImage(img, x, cy - 16, FLAG_W, 32);
+    };
     ctx.fillStyle = WHITE;
     ctx.font = "800 42px 'Arial Narrow', Arial, sans-serif";
     const vs = "  v  ";
     const aW = ctx.measureText(f.a).width;
     const bW = ctx.measureText(f.b).width;
     const vsW = ctx.measureText(vs).width;
-    if (aW + vsW + bW <= nameW) {
-      ctx.fillText(f.a, nameX, y + (rowH - 14) / 2 + 15);
-      ctx.fillStyle = RED;
-      ctx.fillText(vs, nameX + aW, y + (rowH - 14) / 2 + 15);
+    const cy = y + (rowH - 14) / 2;
+    if (flagSpace(flagA) + aW + vsW + flagSpace(flagB) + bW <= nameW) {
+      let x = nameX;
+      drawFlag(flagA, x, cy);
+      x += flagSpace(flagA);
       ctx.fillStyle = WHITE;
-      ctx.fillText(f.b, nameX + aW + vsW, y + (rowH - 14) / 2 + 15);
+      ctx.fillText(f.a, x, cy + 15);
+      x += aW;
+      ctx.fillStyle = RED;
+      ctx.fillText(vs, x, cy + 15);
+      x += vsW;
+      drawFlag(flagB, x, cy);
+      x += flagSpace(flagB);
+      ctx.fillStyle = WHITE;
+      ctx.fillText(f.b, x, cy + 15);
     } else {
       ctx.font = "800 38px 'Arial Narrow', Arial, sans-serif";
-      ctx.fillText(truncate(ctx, f.a, nameW), nameX, y + (rowH - 14) / 2 - 6);
+      drawFlag(flagA, nameX, cy - 21);
+      ctx.fillStyle = WHITE;
+      ctx.fillText(truncate(ctx, f.a, nameW - flagSpace(flagA)), nameX + flagSpace(flagA), cy - 6);
+      drawFlag(flagB, nameX, cy + 21);
       ctx.fillStyle = MUTED;
       ctx.font = "700 34px 'Arial Narrow', Arial, sans-serif";
-      ctx.fillText(truncate(ctx, `v ${f.b}`, nameW), nameX, y + (rowH - 14) / 2 + 36);
+      ctx.fillText(
+        truncate(ctx, `v ${f.b}`, nameW - flagSpace(flagB)),
+        nameX + flagSpace(flagB),
+        cy + 36,
+      );
     }
     if (f.note) {
       ctx.textAlign = "right";
