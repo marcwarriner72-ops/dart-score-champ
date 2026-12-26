@@ -30,7 +30,7 @@ const chapters: Chapter[] = [
   {
     title: "Switching Leagues & Tabs",
     short: "Leagues",
-    captions: ["Tap the league dropdown to switch competitions.", "Pick the league you want to follow.", "Hop between Predict, Standings and Results tabs."],
+    captions: ["Tap the league dropdown to switch competitions.", "Pick the league you want to follow.", "Hop between Predict, Table and History tabs."],
     Stage: ({ t }) => {
       const s = t < 0.33 ? 0 : t < 0.66 ? 1 : 2;
       const tab = t < 0.78 ? 0 : t < 0.9 ? 1 : 2;
@@ -42,7 +42,7 @@ const chapters: Chapter[] = [
           </div>
           <Ring on={s === 2} className="absolute inset-x-4 bottom-12">
             <div className="grid grid-cols-3 border-2 border-border text-center text-xs font-bold uppercase">
-              {["Predict", "Standings", "Results"].map((n, i) => <div key={n} className={`py-2 transition-colors ${tab === i ? "bg-primary text-primary-foreground" : "bg-card"}`}>{n}</div>)}
+              {["Predict", "Table", "History"].map((n, i) => <div key={n} className={`py-2 transition-colors ${tab === i ? "bg-primary text-primary-foreground" : "bg-card"}`}>{n}</div>)}
             </div>
           </Ring>
           <Cursor x={s === 2 ? 18 + tab * 32 : s === 1 ? 40 : 85} y={s === 2 ? 80 : s === 1 ? 40 : 12} click={(t > 0.25 && t < 0.33) || t > 0.75} />
@@ -135,9 +135,9 @@ const chapters: Chapter[] = [
     },
   },
   {
-    title: "Viewing Rivals' Picks",
+    title: "Pick Reveal at Throw-Off",
     short: "Rivals",
-    captions: ["Once a match is locked or live, tap it.", "Every league member's leg score and 180s appear.", "Compare picks while you watch the broadcast."],
+    captions: ["Picks stay hidden until throw-off — counts only before lock.", "At lock everyone's picks flip over: winner, score and 180s.", "See the split — and who the lone wolf is 🐺"],
     Stage: ({ t }) => {
       const open = t > 0.3;
       const picks = [["Marc", "16–13", 14], ["Neil", "16–12", 11], ["Kev", "14–16", 9]] as const;
@@ -183,7 +183,7 @@ const chapters: Chapter[] = [
   {
     title: "Live Standings & Quick Mobile Access",
     short: "Standings",
-    captions: ["Results land and the table updates live.", "Arrows show who's climbing and who's dropping.", "Tip: Share / Menu → Add to Home Screen for instant access."],
+    captions: ["Results land, Today So Far banks points, table updates live.", "Table | Rules | History tabs — History is the Season Story.", "Tip: Share / Menu → Add to Home Screen for instant access."],
     Stage: ({ t }) => {
       const swapped = t > 0.3;
       const base = [{ n: "Neil", p: 69 }, { n: "Marc", p: swapped ? 73 : 65 }, { n: "Kev", p: 40 }];
@@ -270,10 +270,31 @@ export function HowToPlayGuide({ compact = false, open: openProp, onOpenChange }
           </Button>
         )}
       </DialogTrigger>}
-      <DialogContent className="max-w-lg gap-0 overflow-hidden border-2 p-0">
+      <DialogContent className="max-h-[92dvh] max-w-lg gap-0 overflow-y-auto border-2 p-0">
         <div className="px-4 pt-4">
           <DialogTitle className="font-display text-2xl">How to Play · Video Guide</DialogTitle>
-          <DialogDescription className="text-xs">Chapter {ch + 1} of {chapters.length}: {chapter.title}</DialogDescription>
+          <DialogDescription className="text-xs">New video first — tap to play with sound. Written steps and animated chapters below.</DialogDescription>
+        </div>
+        <div className="mx-auto mt-3 w-[min(78vw,320px)] overflow-hidden border-2 border-border bg-black">
+          <video
+            className="aspect-[9/16] w-full"
+            controls
+            playsInline
+            preload="metadata"
+            poster="https://dagwdbvbhigfahwogcas.supabase.co/storage/v1/object/public/app-videos/how-to-2026-12-26-poster.jpg"
+            src="https://dagwdbvbhigfahwogcas.supabase.co/storage/v1/object/public/app-videos/how-to-2026-12-26.mp4"
+            onPlay={() => setPlaying(false)}
+          />
+        </div>
+        <div className="space-y-1.5 px-4 pt-3 text-sm">
+          <p><strong>Joining:</strong> new players sign up with join code <strong>LADS180</strong>. Already in? Just sign in.</p>
+          <p><strong>Predict:</strong> pick your winner, enter the sets score and total 180s. Edit any time until throw-off.</p>
+          <p><strong>Lock &amp; reveal:</strong> picks stay hidden until lock, then flip over — split and lone wolf shown.</p>
+          <p><strong>Scoring:</strong> correct winner 1, exact score 3, exact total 180s +5. Max 8 a match.</p>
+          <p><strong>Finding things:</strong> Dashboard has Today&apos;s Summary, Next Session and Next Fixture. Tabs are Table | Rules | History. Start menu is grouped Play / Watch / Me.</p>
+        </div>
+        <div className="px-4 pt-3">
+          <p className="text-xs text-muted-foreground">Animated chapters · Chapter {ch + 1} of {chapters.length}: {chapter.title}</p>
         </div>
         <div className="relative mx-4 mt-3 aspect-[4/3] overflow-hidden border-2 border-border bg-background">
           <div key={ch} className="h-full animate-in fade-in slide-in-from-right-4 duration-500"><chapter.Stage t={t} /></div>
