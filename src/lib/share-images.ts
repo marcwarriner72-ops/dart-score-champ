@@ -212,6 +212,36 @@ export async function makePosterImage(opts: {
   const top = 340;
   const rowH = Math.min(124, (H - top - 190) / Math.max(fixtures.length, 1));
   const flagImgs = await Promise.all(fixtures.map(async (f) => [await loadFlag(f.a), await loadFlag(f.b)] as const));
+
+  // One type size for EVERY player name on the poster (Marc, 26 Dec: mixed
+  // sizes/weights between rows looked odd). Pick the largest size at which
+  // the longest fixture still fits on one line, then use it for all rows.
+  const NAME_X = 265;
+  const NAME_W = W - NAME_X - 105;
+  const FLAG_W = 48;
+  const FLAG_GAP = 12;
+  const flagSpace = (img: HTMLImageElement | null) => (img ? FLAG_W + FLAG_GAP : 0);
+  const nameFont = (size: number) => `800 ${size}px 'Arial Narrow', Arial, sans-serif`;
+  const VS = "  v  ";
+  let nameSize = 26;
+  for (let size = 42; size >= 26; size -= 2) {
+    ctx.font = nameFont(size);
+    const vsW = ctx.measureText(VS).width;
+    const fits = fixtures.every(
+      (f, i) =>
+        flagSpace(flagImgs[i][0]) +
+          ctx.measureText(f.a).width +
+          vsW +
+          flagSpace(flagImgs[i][1]) +
+          ctx.measureText(f.b).width <=
+        NAME_W,
+    );
+    if (fits) {
+      nameSize = size;
+      break;
+    }
+  }
+
   fixtures.forEach((f, i) => {
     const y = top + i * rowH;
     ctx.fillStyle = GREEN_PANEL;
@@ -226,50 +256,32 @@ export async function makePosterImage(opts: {
     ctx.font = "900 44px 'Arial Narrow', Arial, sans-serif";
     ctx.fillText(f.time, 105, y + (rowH - 14) / 2 + 15);
 
-    const nameX = 265;
-    const nameW = W - nameX - 105;
     const [flagA, flagB] = flagImgs[i];
-    const FLAG_W = 48;
-    const FLAG_GAP = 12;
-    const flagSpace = (img: HTMLImageElement | null) => (img ? FLAG_W + FLAG_GAP : 0);
     const drawFlag = (img: HTMLImageElement | null, x: number, cy: number) => {
       if (img) ctx.drawImage(img, x, cy - 16, FLAG_W, 32);
     };
-    ctx.fillStyle = WHITE;
-    ctx.font = "800 42px 'Arial Narrow', Arial, sans-serif";
-    const vs = "  v  ";
-    const aW = ctx.measureText(f.a).width;
-    const bW = ctx.measureText(f.b).width;
-    const vsW = ctx.measureText(vs).width;
+    // Same font, weight, size and colour for both players, every row.
+    // Truncation only kicks in at the 26px floor for freakishly long names.
+    ctx.font = nameFont(nameSize);
+    const vsW = ctx.measureText(VS).width;
+    const room = NAME_W - flagSpace(flagA) - flagSpace(flagB) - vsW;
+    const aText = truncate(ctx, f.a, room / 2 + Math.max(0, (room / 2 - ctx.measureText(f.b).width) / 1));
+    const bText = truncate(ctx, f.b, room - ctx.measureText(aText).width);
     const cy = y + (rowH - 14) / 2;
-    if (flagSpace(flagA) + aW + vsW + flagSpace(flagB) + bW <= nameW) {
-      let x = nameX;
-      drawFlag(flagA, x, cy);
-      x += flagSpace(flagA);
-      ctx.fillStyle = WHITE;
-      ctx.fillText(f.a, x, cy + 15);
-      x += aW;
-      ctx.fillStyle = RED;
-      ctx.fillText(vs, x, cy + 15);
-      x += vsW;
-      drawFlag(flagB, x, cy);
-      x += flagSpace(flagB);
-      ctx.fillStyle = WHITE;
-      ctx.fillText(f.b, x, cy + 15);
-    } else {
-      ctx.font = "800 38px 'Arial Narrow', Arial, sans-serif";
-      drawFlag(flagA, nameX, cy - 21);
-      ctx.fillStyle = WHITE;
-      ctx.fillText(truncate(ctx, f.a, nameW - flagSpace(flagA)), nameX + flagSpace(flagA), cy - 6);
-      drawFlag(flagB, nameX, cy + 21);
-      ctx.fillStyle = MUTED;
-      ctx.font = "700 34px 'Arial Narrow', Arial, sans-serif";
-      ctx.fillText(
-        truncate(ctx, `v ${f.b}`, nameW - flagSpace(flagB)),
-        nameX + flagSpace(flagB),
-        cy + 36,
-      );
-    }
+    const baseline = cy + Math.round(nameSize * 0.36);
+    let x = NAME_X;
+    drawFlag(flagA, x, cy);
+    x += flagSpace(flagA);
+    ctx.fillStyle = WHITE;
+    ctx.fillText(aText, x, baseline);
+    x += ctx.measureText(aText).width;
+    ctx.fillStyle = RED;
+    ctx.fillText(VS, x, baseline);
+    x += vsW;
+    drawFlag(flagB, x, cy);
+    x += flagSpace(flagB);
+    ctx.fillStyle = WHITE;
+    ctx.fillText(bText, x, baseline);
     if (f.note) {
       ctx.textAlign = "right";
       ctx.fillStyle = BRIGHT;
