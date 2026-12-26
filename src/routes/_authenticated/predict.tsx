@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { throwDart } from "@/components/DartThrow";
 import { CalendarCheck, ChevronDown, Lock } from "lucide-react";
 import { CountryFlag } from "@/components/CountryFlag";
+import { PlayerFlag } from "@/components/PlayerFlag";
 import { PushOptIn } from "@/components/Push";
 import { PickDistribution } from "@/components/PickDistribution";
 import {
@@ -133,7 +134,7 @@ function PredictPage() {
             return (
               <div key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold">{m.player_a} <span className="text-accent">vs</span> {m.player_b}</p>
+                  <p className="truncate font-semibold"><PlayerFlag name={m.player_a} /> {m.player_a} <span className="text-accent">vs</span> <PlayerFlag name={m.player_b} /> {m.player_b}</p>
                   <p className="text-xs text-muted-foreground">
                     {mine ? `Your pick: ${mine.score_a}–${mine.score_b}` : "No pick"}
                   </p>
@@ -308,7 +309,7 @@ function PickRevealCard({
           {match.round ?? match.tournament} · {formatDate(match.starts_at)}
         </p>
         <p className="mt-0.5 font-display text-lg uppercase leading-tight">
-          {match.player_a} <span className="text-accent">vs</span> {match.player_b}
+          <PlayerFlag name={match.player_a} /> {match.player_a} <span className="text-accent">vs</span> <PlayerFlag name={match.player_b} /> {match.player_b}
         </p>
         <PickDistribution match={match} picks={picks as never} profiles={profiles} />
       </div>
