@@ -51,9 +51,11 @@ export function nextSessionFixtures(matches: Match[]): Match[] {
 export function ShareTableButton({
   tournament,
   rows,
+  compact = false,
 }: {
   tournament: string;
   rows: LeaderboardRow[];
+  compact?: boolean;
 }) {
   const { data: matches = [] } = useMatches();
   const [busy, setBusy] = useState(false);
@@ -94,14 +96,14 @@ export function ShareTableButton({
   }
 
   return (
-    <Button type="button" variant="secondary" className="h-11 w-full gap-2" disabled={busy || !rows.length} onClick={onShare}>
-      <Share2 className="size-4" />
-      {busy ? "Making picture…" : "Share table as picture"}
+    <Button type="button" variant="secondary" className={`${compact ? "h-10 text-xs" : "h-11"} w-full gap-1.5 px-2`} disabled={busy || !rows.length} onClick={onShare}>
+      <Share2 className="size-4 shrink-0" />
+      {busy ? "Making…" : compact ? "Share table" : "Share table as picture"}
     </Button>
   );
 }
 
-export function FixturePosterButton({ className = "" }: { className?: string }) {
+export function FixturePosterButton({ className = "", compact = false }: { className?: string; compact?: boolean }) {
   const { data: matches = [] } = useMatches();
   const [busy, setBusy] = useState(false);
   const fixtures = useMemo(() => nextSessionFixtures(matches), [matches]);
@@ -142,12 +144,12 @@ export function FixturePosterButton({ className = "" }: { className?: string }) 
     <Button
       type="button"
       variant="secondary"
-      className={`h-11 w-full gap-2 ${className}`}
+      className={`${compact ? "h-10 text-xs" : "h-11"} w-full gap-1.5 px-2 ${className}`}
       disabled={busy || !fixtures.length}
       onClick={onShare}
     >
       <ImageDown className="size-4" />
-      {busy ? "Making poster…" : "Fixture poster for the group chat"}
+      {busy ? "Making…" : compact ? "Poster" : "Fixture poster for the group chat"}
     </Button>
   );
 }
