@@ -11,6 +11,13 @@ import { suggestMatchResult } from "@/lib/result-suggestions.functions";
 import { buildBracketRounds } from "@/lib/bracket-rounds.functions";
 import { getJoinCode, setJoinCode } from "@/lib/join-code.functions";
 import { getLiveScoresToggle, setLiveScoresToggle } from "@/lib/live-scores.functions";
+import {
+  checkTimeAutoCorrectNow,
+  getTimeAutoCorrectAdmin,
+  noteManualStartTime,
+  setTimeAutoCorrectToggle,
+  undoTimeAutoCorrect,
+} from "@/lib/time-autocorrect.functions";
 import { announceMaxEights } from "@/lib/reactions.functions";
 import { normalizeTournament, playersMatch } from "@/lib/fixture-sync";
 import { AdminSyncTabs } from "@/components/AdminSyncTabs";
@@ -332,6 +339,7 @@ function AdminPage() {
       <LeagueBackupButton />
       <JoinCodeAdmin />
       <LiveScoresAdmin />
+      <TimeAutoCorrectAdmin />
       <ManagePlayers />
       <AdminManager currentUserId={user?.id} />
 
@@ -456,6 +464,154 @@ function LiveScoresAdmin() {
       >
         {busy ? "Saving…" : enabled ? "Switch live scores off" : "Switch live scores on"}
       </Button>
+    </section>
+  );
+}
+
+type TimeChangeRow = {
+  logId: string;
+  matchId: string;
+  label: string;
+  oldStartsAt: string;
+  newStartsAt: string;
+  at: string;
+  undone: boolean;
+};
+
+const ukTime = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(iso));
+
+/**
+ * Start-time auto-correct (Marc, 27 Dec 2026): feed-listed start
+ * times correct estimated locks. Log + undo + off switch here.
+ */
+function TimeAutoCorrectAdmin() {
+  const getState = useServerFn(getTimeAutoCorrectAdmin);
+  const checkNow = useServerFn(checkTimeAutoCorrectNow);
+  const saveToggle = useServerFn(setTimeAutoCorrectToggle);
+  const undo = useServerFn(undoTimeAutoCorrect);
+  const queryClient = useQueryClient();
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [changes, setChanges] = useState<TimeChangeRow[]>([]);
+  const [lastCheck, setLastCheck] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const apply = (r: { enabled: boolean; changes: TimeChangeRow[]; lastCheck: string | null }) => {
+    setEnabled(r.enabled);
+    setChanges(r.changes);
+    setLastCheck(r.lastCheck);
+  };
+
+  useEffect(() => {
+    getState()
+      .then(apply)
+      .catch(() => setEnabled(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function onToggle(next: boolean) {
+    setBusy(true);
+    try {
+      const r = await saveToggle({ data: { enabled: next } });
+      setEnabled(r.enabled);
+      toast.success(r.enabled ? "Auto-correct switched on" : "Auto-correct switched off");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save the switch");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCheckNow() {
+    setBusy(true);
+    try {
+      const r = await checkNow();
+      apply(r);
+      queryClient.invalidateQueries({ queryKey: ["matches"] });
+      toast.success(
+        r.changed > 0 ? `${r.changed} start time(s) corrected` : "Times already match the feed",
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Check failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onUndo(logId: string) {
+    setBusy(true);
+    try {
+      const r = await undo({ data: { logId } });
+      apply(r);
+      queryClient.invalidateQueries({ queryKey: ["matches"] });
+      if (r.ok) toast.success(r.message);
+      else toast.error(r.message);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not undo");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel mt-6 space-y-2 p-4">
+      <h2 className="font-display text-xl font-bold uppercase">🕐 Start-time auto-correct</h2>
+      <p className="text-xs text-muted-foreground">
+        Lock times track the feed's listed start times, checked every few minutes on
+        match days. Never unlocks a locked match, never moves a lock to within 15
+        minutes, and times you hand-edit here are protected. Every change is logged
+        below with undo.
+      </p>
+      <p className="text-sm">
+        Currently:{" "}
+        <span className="font-bold text-primary">
+          {enabled === null ? "…" : enabled ? "ON" : "OFF"}
+        </span>
+        {lastCheck && (
+          <span className="text-muted-foreground"> · last check {ukTime(lastCheck)}</span>
+        )}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          className="h-10"
+          variant={enabled ? "secondary" : "default"}
+          disabled={busy || enabled === null}
+          onClick={() => onToggle(!enabled)}
+        >
+          {busy ? "Working…" : enabled ? "Switch auto-correct off" : "Switch auto-correct on"}
+        </Button>
+        <Button className="h-10" variant="secondary" disabled={busy} onClick={onCheckNow}>
+          Check times now
+        </Button>
+      </div>
+      {changes.length > 0 && (
+        <ul className="space-y-1 pt-1 text-sm">
+          {changes.slice(0, 12).map((c) => (
+            <li key={c.logId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className={c.undone ? "text-muted-foreground line-through" : ""}>
+                {c.label}: {ukTime(c.oldStartsAt)} → {ukTime(c.newStartsAt)}
+                <span className="text-muted-foreground"> · corrected {ukTime(c.at)}</span>
+              </span>
+              {!c.undone && (
+                <Button
+                  className="h-7 px-2 text-xs"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => onUndo(c.logId)}
+                >
+                  Undo
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -709,6 +865,7 @@ function ResultForm({ match, allMatches }: { match: Match; allMatches: Match[] }
 
   const bracketFn = useServerFn(buildBracketRounds);
   const maxEightFn = useServerFn(announceMaxEights);
+  const noteManualFn = useServerFn(noteManualStartTime);
   const saveResult = useMutation({
     mutationFn: async () => {
       const sa = Number(a);
@@ -776,6 +933,13 @@ function ResultForm({ match, allMatches }: { match: Match; allMatches: Match[] }
         })
         .eq("id", match.id);
       if (error) throw error;
+      // Protect hand-set times from start-time auto-correct too
+      // (allowSyncTime ticked = let the feed move it again).
+      try {
+        await noteManualFn({ data: { matchId: match.id, protect: !allowSyncTime } });
+      } catch {
+        /* best-effort */
+      }
     },
     onSuccess: () => {
       toast.success("Match updated");
