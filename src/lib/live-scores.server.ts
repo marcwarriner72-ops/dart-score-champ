@@ -87,7 +87,7 @@ const slugToName = (slug: string) =>
     .filter((t) => t && !/^\d+$/.test(t))
     .join(" ");
 
-type TickerItem = {
+export type TickerItem = {
   state: string;
   href: string;
   lastA: string;
@@ -114,6 +114,26 @@ function parseTicker(home: string): TickerItem[] {
     });
   }
   return items;
+}
+
+/**
+ * Ticker items from the cached home page (shared 60s cache + backoff
+ * with live scores). Used by start-time auto-correct: "next" items
+ * carry the listed UK start time in `sub` (e.g. "12:45").
+ * Never throws; empty array on any failure.
+ */
+export async function fetchTickerItems(): Promise<TickerItem[]> {
+  try {
+    homeCache = await fetchCached(HOME, homeCache);
+    if (!homeCache.text) return [];
+    return parseTicker(homeCache.text);
+  } catch {
+    return [];
+  }
+}
+
+export function tickerSlugNames(href: string): [string, string] | null {
+  return slugNames(href);
 }
 
 function slugNames(href: string): [string, string] | null {
