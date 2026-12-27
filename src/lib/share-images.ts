@@ -310,3 +310,141 @@ function roundRect(
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
+
+export type StillToPredictImageOpts = {
+  dateLabel: string;
+  roundLabel?: string;
+  tournament: string;
+  firstLock: string;
+  fixtures: PosterFixture[];
+  counts: { name: string; done: number; total: number }[];
+};
+
+/**
+ * Who's still to predict poster (Marc, 27 Dec 2026): chosen day's actual
+ * fixtures with flags/times, then ALL players with how many to go.
+ * Counts only — never anyone's picks.
+ */
+export async function makeStillToPredictImage(opts: StillToPredictImageOpts): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+  base(
+    ctx,
+    "The Lads Dart Predictor",
+    "Who's Still To Predict",
+    `${opts.dateLabel}${opts.roundLabel ? ` · ${opts.roundLabel}` : ""} · First lock ${opts.firstLock}`,
+  );
+
+  const fixtures = opts.fixtures.slice(0, 8);
+  const counts = opts.counts.slice(0, 8);
+  const flagImgs = await Promise.all(
+    fixtures.map(async (f) => [await loadFlag(f.a), await loadFlag(f.b)] as const),
+  );
+
+  // Fixtures — one uniform name size for every player, as the poster fix.
+  let y = 318;
+  ctx.textAlign = "left";
+  ctx.fillStyle = BRIGHT;
+  ctx.font = "800 32px 'Arial Narrow', Arial, sans-serif";
+  ctx.fillText("FIXTURES", 70, y);
+  y += 18;
+  const fixRowH = Math.min(66, 400 / Math.max(fixtures.length, 1));
+  const NAME_X = 240;
+  const NAME_W = W - NAME_X - 80;
+  const FLAG_W = 44;
+  const FLAG_GAP = 10;
+  const flagSpace = (img: HTMLImageElement | null) => (img ? FLAG_W + FLAG_GAP : 0);
+  const nameFont = (size: number) => `800 ${size}px 'Arial Narrow', Arial, sans-serif`;
+  const VS = "  v  ";
+  let nameSize = 24;
+  for (let size = 38; size >= 24; size -= 2) {
+    ctx.font = nameFont(size);
+    const vsW = ctx.measureText(VS).width;
+    const fits = fixtures.every(
+      (f, i) =>
+        flagSpace(flagImgs[i][0]) +
+          ctx.measureText(f.a).width +
+          vsW +
+          flagSpace(flagImgs[i][1]) +
+          ctx.measureText(f.b).width <=
+        NAME_W,
+    );
+    if (fits) {
+      nameSize = size;
+      break;
+    }
+  }
+  fixtures.forEach((f, i) => {
+    const rowY = y + i * fixRowH;
+    ctx.fillStyle = GREEN_PANEL;
+    ctx.strokeStyle = GREEN_LINE;
+    ctx.lineWidth = 2;
+    roundRect(ctx, 70, rowY, W - 140, fixRowH - 10, 14);
+    ctx.fill();
+    ctx.stroke();
+    const cy = rowY + (fixRowH - 10) / 2;
+    ctx.textAlign = "left";
+    ctx.fillStyle = GOLD;
+    ctx.font = "900 36px 'Arial Narrow', Arial, sans-serif";
+    ctx.fillText(f.time, 95, cy + 13);
+    const [flagA, flagB] = flagImgs[i];
+    ctx.font = nameFont(nameSize);
+    const vsW = ctx.measureText(VS).width;
+    const room = NAME_W - flagSpace(flagA) - flagSpace(flagB) - vsW;
+    const aText = truncate(ctx, f.a, room / 2 + Math.max(0, room / 2 - ctx.measureText(f.b).width));
+    const bText = truncate(ctx, f.b, room - ctx.measureText(aText).width);
+    const baseline = cy + Math.round(nameSize * 0.36);
+    let x = NAME_X;
+    if (flagA) ctx.drawImage(flagA, x, cy - 15, FLAG_W, 30);
+    x += flagSpace(flagA);
+    ctx.fillStyle = WHITE;
+    ctx.fillText(aText, x, baseline);
+    x += ctx.measureText(aText).width;
+    ctx.fillStyle = RED;
+    ctx.fillText(VS, x, baseline);
+    x += vsW;
+    if (flagB) ctx.drawImage(flagB, x, cy - 15, FLAG_W, 30);
+    x += flagSpace(flagB);
+    ctx.fillStyle = WHITE;
+    ctx.fillText(bText, x, baseline);
+  });
+  y += fixtures.length * fixRowH + 34;
+
+  // All players with how many to go.
+  ctx.textAlign = "left";
+  ctx.fillStyle = BRIGHT;
+  ctx.font = "800 32px 'Arial Narrow', Arial, sans-serif";
+  ctx.fillText("PREDICTIONS IN", 70, y);
+  y += 18;
+  const rowH = Math.min(88, (H - y - 120) / Math.max(counts.length, 1));
+  counts.forEach((c, i) => {
+    const rowY = y + i * rowH;
+    const all = c.done >= c.total;
+    const none = c.done === 0;
+    const colour = all ? BRIGHT : none ? "#ff6b6b" : "#f5b942";
+    ctx.fillStyle = all ? "rgba(74,222,128,0.10)" : none ? "rgba(230,57,70,0.12)" : "rgba(245,185,66,0.10)";
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 2;
+    roundRect(ctx, 70, rowY, W - 140, rowH - 12, 16);
+    ctx.fill();
+    ctx.stroke();
+    const cy = rowY + (rowH - 12) / 2;
+    ctx.textAlign = "left";
+    ctx.fillStyle = WHITE;
+    ctx.font = "800 42px 'Arial Narrow', Arial, sans-serif";
+    ctx.fillText(truncate(ctx, c.name, 560), 105, cy + 15);
+    ctx.textAlign = "right";
+    ctx.fillStyle = colour;
+    ctx.font = "900 44px 'Arial Narrow', Arial, sans-serif";
+    ctx.fillText(
+      all ? `${c.done}/${c.total} ✓` : `${c.done}/${c.total} · ${c.total - c.done} TO GO`,
+      W - 105,
+      cy + 16,
+    );
+  });
+
+  footer(ctx, `${opts.tournament} · Get your picks in before each match locks 🎯`);
+  return toBlob(canvas);
+}
