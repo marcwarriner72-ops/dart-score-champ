@@ -436,7 +436,7 @@ function PredictionCard({
   // blanked out until the real fixture replaces it.
   if (isPlaceholderMatch(match)) {
     return (
-      <div className="relative overflow-hidden rounded-2xl border-2 border-dashed border-slate-700 bg-slate-950/90 shadow-2xl backdrop-blur-md">
+      <div className="anim-card relative overflow-hidden rounded-2xl border-2 border-dashed border-slate-700 bg-slate-950/90 shadow-2xl backdrop-blur-md">
         <div className="border-b border-slate-800 bg-slate-900/50 px-4 pb-3 pt-4">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -479,7 +479,7 @@ function PredictionCard({
   }
 
   return (
-    <div className={`relative overflow-hidden rounded-2xl border-2 bg-slate-950/90 shadow-2xl backdrop-blur-md ${existing ? "border-emerald-500/70 shadow-[0_0_24px_-6px_rgba(16,185,129,0.55)]" : "border-slate-800"}`}>
+    <div className={`anim-card relative overflow-hidden rounded-2xl border-2 bg-slate-950/90 shadow-2xl backdrop-blur-md ${existing ? "border-emerald-500/70 shadow-[0_0_24px_-6px_rgba(16,185,129,0.55)]" : "border-slate-800"}`}>
       <div aria-hidden className={`absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-transparent ${existing ? "via-emerald-400" : "via-primary"} to-transparent`} />
 
       {/* Header */}
