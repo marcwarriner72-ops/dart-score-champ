@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Megaphone, RefreshCw, Send, Sparkles, Trash2 } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
@@ -22,9 +22,23 @@ function useNews() {
 
 export function NewsTicker() {
   const { data, isError } = useNews();
+  const latestId = data?.[0]?.id;
+  const [shimmer, setShimmer] = useState(false);
+  useEffect(() => {
+    if (!latestId) return;
+    try {
+      const seen = localStorage.getItem("ticker-seen-id");
+      localStorage.setItem("ticker-seen-id", latestId);
+      if (seen && seen !== latestId) {
+        setShimmer(true);
+        const t = setTimeout(() => setShimmer(false), 2400);
+        return () => clearTimeout(t);
+      }
+    } catch { /* storage unavailable */ }
+  }, [latestId]);
   const text = data?.length ? data.map((n) => n.message).join("     •     ") : isError ? "News updates temporarily unavailable" : "No announcements at the moment";
   return (
-    <aside aria-label="Breaking news" className="grid grid-cols-[auto_minmax(0,1fr)] items-center border-y border-border bg-card">
+    <aside aria-label="Breaking news" className={`grid grid-cols-[auto_minmax(0,1fr)] items-center border-y border-border bg-card ${shimmer ? "ticker-shimmer" : ""}`}>
       <div className="flex h-10 items-center gap-1.5 bg-destructive px-3 text-xs font-bold uppercase text-destructive-foreground"><Megaphone className="size-3.5" /> News</div>
       <div className="news-track min-w-0 overflow-hidden px-3 py-2 text-sm"><p className={data?.length ? "news-scroll" : "truncate"}>{text}</p></div>
     </aside>
