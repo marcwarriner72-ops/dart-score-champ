@@ -74,11 +74,43 @@ function aggregate(events: ReactionEvent[], myId: string) {
   return byTarget;
 }
 
+/**
+ * Admin reactions switch (Marc, 27 Dec 2026): stored in api_usage_log
+ * (job = "reactions_toggle", mode on/off, latest row wins, default ON),
+ * same pattern as the live-scores switch. OFF hides every reaction
+ * button/count and the server rejects new reactions; existing reaction
+ * data is kept untouched and reappears when switched back ON.
+ */
+async function reactionsEnabled(): Promise<boolean> {
+  try {
+    const db = await admin();
+    const { data, error } = await db
+      .from("api_usage_log")
+      .select("mode")
+      .eq("job", "reactions_toggle")
+      .order("logged_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error || !data?.mode) return true; // default ON
+    return data.mode !== "off";
+  } catch {
+    return true;
+  }
+}
+
+/** Signed-in players: are reactions switched on? (chat UI gate) */
+export const getReactionsEnabled = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async () => {
+    return { enabled: await reactionsEnabled() };
+  });
+
 export const getReactions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    if (!(await reactionsEnabled())) return { enabled: false, reactions: {} };
     const events = (await readEvents("reaction_v1")) as ReactionEvent[];
-    return { reactions: aggregate(events, context.userId) };
+    return { enabled: true, reactions: aggregate(events, context.userId) };
   });
 
 const targetSchema = z
@@ -89,6 +121,7 @@ export const toggleReaction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ target: targetSchema, emoji: z.enum(REACTION_EMOJIS) }))
   .handler(async ({ context, data }) => {
+    if (!(await reactionsEnabled())) throw new Error("Reactions are switched off");
     const db = await admin();
     const [kind, id] = data.target.split(":");
     if (kind === "match") {
@@ -126,7 +159,7 @@ export const toggleReaction = createServerFn({ method: "POST" })
       on,
     } satisfies ReactionEvent);
     const after = (await readEvents("reaction_v1")) as ReactionEvent[];
-    return { reactions: aggregate(after, context.userId) };
+    return { enabled: true, reactions: aggregate(after, context.userId) };
   });
 
 async function requireAdmin(context: {
@@ -144,6 +177,67 @@ async function requireAdmin(context: {
   });
   if (error || !isAdmin) throw new Error("Admins only");
 }
+
+/** Admin-only: are reactions switched on? */
+export const getReactionsToggle = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await requireAdmin(context);
+    return { enabled: await reactionsEnabled() };
+  });
+
+/** Admin-only: reactions kill switch — off hides + rejects, data kept. */
+export const setReactionsToggle = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ enabled: z.boolean() }))
+  .handler(async ({ context, data }) => {
+    await requireAdmin(context);
+    const db = await admin();
+    const { error } = await db
+      .from("api_usage_log")
+      .insert({ job: "reactions_toggle", mode: data.enabled ? "on" : "off", calls: 0 });
+    if (error) throw new Error("Could not save the reactions switch");
+    return { enabled: data.enabled };
+  });
+
+export const CHAT_REACTION_EMOJIS = ["👍", "❤️", "😂", "👏", "🤡", "🔥", "😮", "🎯"] as const;
+
+/**
+ * Banter-chat message reaction, routed through the server so the
+ * Admin switch rejects new chat reactions too (previously the chat
+ * page wrote message_reactions directly). Tap same emoji to remove,
+ * different emoji to swap — same behaviour as before.
+ */
+export const toggleMessageReaction = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({ messageId: z.string().uuid(), emoji: z.enum(CHAT_REACTION_EMOJIS) }),
+  )
+  .handler(async ({ context, data }) => {
+    if (!(await reactionsEnabled())) throw new Error("Reactions are switched off");
+    const db = await admin();
+    const { data: message } = await db
+      .from("messages")
+      .select("id")
+      .eq("id", data.messageId)
+      .maybeSingle();
+    if (!message) throw new Error("Message not found");
+    const { data: mine } = await db
+      .from("message_reactions")
+      .select("id,emoji")
+      .eq("message_id", data.messageId)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    const res = mine
+      ? mine.emoji === data.emoji
+        ? await db.from("message_reactions").delete().eq("id", mine.id)
+        : await db.from("message_reactions").update({ emoji: data.emoji }).eq("id", mine.id)
+      : await db
+          .from("message_reactions")
+          .insert({ message_id: data.messageId, user_id: context.userId, emoji: data.emoji });
+    if (res.error) throw new Error("Could not save reaction");
+    return { ok: true };
+  });
 
 /** Pinned chat message (28): admin pins one message, shown atop chat. */
 export const getPinnedMessage = createServerFn({ method: "POST" })
