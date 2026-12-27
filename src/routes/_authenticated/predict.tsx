@@ -13,6 +13,7 @@ import { CountryFlag } from "@/components/CountryFlag";
 import { PlayerFlag } from "@/components/PlayerFlag";
 import { PushOptIn } from "@/components/Push";
 import { PickDistribution } from "@/components/PickDistribution";
+import { LiveScoreLine, useLiveScores, type LiveScoreData } from "@/components/LiveScore";
 import {
   formatDate,
   guessCountry,
@@ -93,6 +94,7 @@ function PredictPage() {
       new Date(m.starts_at).getTime() <= now &&
       new Date(m.starts_at).getTime() > now - 36 * 60 * 60 * 1000,
   );
+  const { data: liveScores = {} } = useLiveScores(matches);
   const open = matches.filter((m) => m.status === "upcoming" && !hasStarted(m));
   const tournaments = Array.from(new Set(open.map(matchTournament)));
   const inTournament =
@@ -154,6 +156,7 @@ function PredictPage() {
             <PickRevealCard
               key={m.id}
               match={m}
+              liveScore={liveScores[m.id]}
               picks={visiblePredictions.filter((p) => p.match_id === m.id)}
               profiles={profiles}
               myId={user?.id}
@@ -265,11 +268,13 @@ function PickRevealCard({
   picks,
   profiles,
   myId,
+  liveScore,
 }: {
   match: Match;
   picks: { user_id: string; predicted_winner: string; score_a: number; score_b: number; guess_180s?: number | null }[];
   profiles: { id: string; display_name: string | null }[];
   myId: string | undefined;
+  liveScore?: LiveScoreData;
 }) {
   const [flipped, setFlipped] = useState(false);
   useEffect(() => {
@@ -311,6 +316,7 @@ function PickRevealCard({
         <p className="mt-0.5 font-display text-lg uppercase leading-tight">
           <PlayerFlag name={match.player_a} /> {match.player_a} <span className="text-accent">vs</span> <PlayerFlag name={match.player_b} /> {match.player_b}
         </p>
+        <LiveScoreLine match={match} score={liveScore} />
         <PickDistribution match={match} picks={picks as never} profiles={profiles} />
       </div>
       <ul className="space-y-2 p-3" style={{ perspective: "600px" }}>
