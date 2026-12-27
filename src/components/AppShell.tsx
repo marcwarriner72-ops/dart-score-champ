@@ -41,7 +41,7 @@ function buildGroups(isAdmin: boolean, toPredict: number): NavGroup[] {
         { to: "/premier-league", icon: Crown, label: "Premier League", short: "Premier League" },
         { to: "/pdc-calendar", icon: CalendarDays, label: "PDC Calendar", short: "Calendar" },
         { to: "/chat", icon: MessageCircle, label: "Live Chatroom", short: "Chat" },
-        { to: "/media", icon: Tv, label: "Sports Media Dock", short: "Media" },
+        { to: "/media", icon: Tv, label: "Sports Media Pack", short: "Media" },
       ],
     },
     {
