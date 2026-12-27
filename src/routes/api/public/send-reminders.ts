@@ -22,7 +22,18 @@ export const Route = createFileRoute("/api/public/send-reminders")({
           } catch (bracketError) {
             console.error("bracket rounds check failed", bracketError);
           }
-          return Response.json({ ...reminders, bracket });
+          // Start-time auto-correct rides the same cron (Marc,
+          // 27 Dec 2026): feed-listed start times correct estimated
+          // locks, safeguards in time-autocorrect.server.ts.
+          // Isolated like the bracket check above.
+          let timeAutoCorrect = null;
+          try {
+            const { runTimeAutoCorrect } = await import("@/lib/time-autocorrect.server");
+            timeAutoCorrect = await runTimeAutoCorrect(supabaseAdmin);
+          } catch (timeError) {
+            console.error("time auto-correct check failed", timeError);
+          }
+          return Response.json({ ...reminders, bracket, timeAutoCorrect });
         } catch (error) {
           console.error("Reminder send failed", error instanceof Error ? error.message : "Unknown error");
           return Response.json({ success: false, error: "Reminder send failed" }, { status: 502 });
