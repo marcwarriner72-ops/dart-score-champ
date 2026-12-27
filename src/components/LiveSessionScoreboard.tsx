@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Crown } from "lucide-react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { PlayerFlag } from "@/components/PlayerFlag";
+import { useLiveScores } from "@/components/LiveScore";
 import {
   isPlaceholderMatch,
   matchTournament,
@@ -47,6 +48,7 @@ export function LiveSessionScoreboard() {
   const { data: profiles = [] } = useProfiles();
   const { data: tournaments = [] } = useTournaments();
   const qc = useQueryClient();
+  const { data: liveScores = {} } = useLiveScores(matches);
 
   // Keep banked points fresh as results are entered (matches already poll).
   useEffect(() => {
@@ -230,6 +232,10 @@ export function LiveSessionScoreboard() {
               {isDone ? (
                 <span className="shrink-0 font-display text-lg font-bold tabular-nums">
                   {m.score_a}–{m.score_b}
+                </span>
+              ) : liveScores[m.id]?.state === "live" || liveScores[m.id]?.state === "finished" ? (
+                <span className="shrink-0 font-display text-lg font-bold tabular-nums text-destructive">
+                  🔴 {liveScores[m.id].score_a}–{liveScores[m.id].score_b}
                 </span>
               ) : (
                 <span className="shrink-0 text-xs font-bold uppercase tracking-wide text-muted-foreground">
