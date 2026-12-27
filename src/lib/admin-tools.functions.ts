@@ -48,6 +48,7 @@ export type StillToPredictDay = {
   total: number;
   firstLock: string;
   counts: { name: string; done: number; total: number }[];
+  fixtures: { startsAt: string; a: string; b: string }[];
 };
 
 /** Admin-only: prediction COUNTS per player, grouped by match day. */
@@ -116,6 +117,7 @@ export const getStillToPredict = createServerFn({ method: "POST" })
         done: ms.filter((m) => doneByUserMatch.has(`${p.id}:${m.id}`)).length,
         total: ms.length,
       })),
+      fixtures: ms.map((m) => ({ startsAt: m.starts_at, a: m.player_a, b: m.player_b })),
     }));
 
     const overall = players.map((p) => ({
