@@ -13,7 +13,6 @@ import { CountryFlag } from "@/components/CountryFlag";
 import { PlayerFlag } from "@/components/PlayerFlag";
 import { PushOptIn } from "@/components/Push";
 import { PickDistribution } from "@/components/PickDistribution";
-import { FormGuide, OddsStrip, OddsVsLads, useMatchOdds, type MatchOddsData } from "@/components/OddsForm";
 import { LiveScoreLine, useLiveScores, type LiveScoreData } from "@/components/LiveScore";
 import {
   formatDate,
@@ -96,7 +95,6 @@ function PredictPage() {
       new Date(m.starts_at).getTime() > now - 36 * 60 * 60 * 1000,
   );
   const { data: liveScores = {} } = useLiveScores(matches);
-  const { data: oddsMap = {} } = useMatchOdds(matches);
   const open = matches.filter((m) => m.status === "upcoming" && !hasStarted(m));
   const tournaments = Array.from(new Set(open.map(matchTournament)));
   const inTournament =
@@ -159,7 +157,6 @@ function PredictPage() {
               key={m.id}
               match={m}
               liveScore={liveScores[m.id]}
-              odds={oddsMap[m.id]}
               picks={visiblePredictions.filter((p) => p.match_id === m.id)}
               profiles={profiles}
               myId={user?.id}
@@ -242,8 +239,6 @@ function PredictPage() {
                   onToggle={() => toggleGroup(g.name)}
                   userId={user?.id}
                   predictions={predictions}
-                  allMatches={matches}
-                  oddsMap={oddsMap}
                 />
               ))
             ) : (
@@ -253,8 +248,6 @@ function PredictPage() {
                   match={m}
                   userId={user?.id}
                   existing={predictions.find((p) => p.match_id === m.id)}
-                  allMatches={matches}
-                  odds={oddsMap[m.id]}
                 />
               ))
             )}
@@ -276,10 +269,8 @@ function PickRevealCard({
   profiles,
   myId,
   liveScore,
-  odds,
 }: {
   match: Match;
-  odds?: MatchOddsData;
   picks: { user_id: string; predicted_winner: string; score_a: number; score_b: number; guess_180s?: number | null }[];
   profiles: { id: string; display_name: string | null }[];
   myId: string | undefined;
@@ -327,7 +318,6 @@ function PickRevealCard({
         </p>
         <LiveScoreLine match={match} score={liveScore} />
         <PickDistribution match={match} picks={picks as never} profiles={profiles} />
-        <OddsVsLads match={match} odds={odds} picks={picks} profiles={profiles} />
       </div>
       <ul className="space-y-2 p-3" style={{ perspective: "600px" }}>
         {sorted.map((p, i) => {
@@ -373,13 +363,9 @@ function PredictionCard({
   match,
   userId,
   existing,
-  allMatches,
-  odds,
 }: {
   match: Match;
   userId: string | undefined;
-  allMatches: Match[];
-  odds?: MatchOddsData;
   existing?: { predicted_winner: string; score_a: number; score_b: number; guess_180s?: number | null } | undefined;
 }) {
   const queryClient = useQueryClient();
@@ -593,9 +579,6 @@ function PredictionCard({
           })}
         </div>
 
-        <OddsStrip match={match} odds={odds} myWinner={existing?.predicted_winner ?? (winner || null)} />
-        <FormGuide match={match} allMatches={allMatches} />
-
         {/* 180s */}
         <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2">
           <div>
@@ -702,16 +685,12 @@ function TournamentSection({
   onToggle,
   userId,
   predictions,
-  allMatches,
-  oddsMap,
 }: {
   name: string;
   matches: Match[];
   expanded: boolean;
   onToggle: () => void;
   userId: string | undefined;
-  allMatches: Match[];
-  oddsMap: Record<string, MatchOddsData>;
   predictions: { match_id: string; predicted_winner: string; score_a: number; score_b: number; guess_180s?: number | null }[];
 }) {
   const flagCode = matches[0]?.country ?? guessCountry(name);
@@ -742,8 +721,6 @@ function TournamentSection({
               match={m}
               userId={userId}
               existing={predictions.find((p) => p.match_id === m.id)}
-              allMatches={allMatches}
-              odds={oddsMap[m.id]}
             />
           ))}
         </div>
