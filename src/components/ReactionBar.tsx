@@ -15,10 +15,11 @@ export function ReactionBar({ target, label }: { target: string; label: string }
   const queryClient = useQueryClient();
   const fetchReactions = useServerFn(getReactions);
   const toggle = useServerFn(toggleReaction);
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["reactions"],
     queryFn: () => fetchReactions(),
     staleTime: 30_000,
+    refetchInterval: 30_000,
   });
   const entry = data?.reactions?.[target];
   const counts = entry?.counts ?? {};
@@ -31,6 +32,11 @@ export function ReactionBar({ target, label }: { target: string; label: string }
     onSuccess: (res) => queryClient.setQueryData(["reactions"], res),
     onError: () => toast.error("Couldn't save reaction"),
   });
+
+  // Admin reactions switch: OFF hides buttons and counts everywhere.
+  // Wait for the state before first paint so an OFF bar never flashes.
+  if (data?.enabled === false) return null;
+  if (!data && !isError) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-1" aria-label={`Reactions to ${label}`}>
