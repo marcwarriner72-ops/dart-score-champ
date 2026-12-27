@@ -7,6 +7,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { runTimeAutoCorrectCheck } from "@/lib/time-autocorrect.functions";
 import {
   formatDate,
+  isPlaceholderMatch,
   predictionPoints,
   useMatches,
   useMyPredictions,
@@ -126,7 +127,18 @@ function Dashboard() {
       <LiveScoresCard matches={matches} />
 
       <div className="anim-card mt-4" style={animDelay(2)}>
-        <NextFixtureCountdown matches={matches} />
+        <NextFixtureCountdown
+          matches={matches}
+          myWinner={
+            predictions.find(
+              (p) =>
+                p.match_id ===
+                matches
+                  .filter((m) => m.status === "upcoming" && !isPlaceholderMatch(m) && new Date(m.starts_at).getTime() > Date.now())
+                  .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0]?.id,
+            )?.predicted_winner ?? null
+          }
+        />
       </div>
 
       <div className="anim-card mt-3 grid grid-cols-3 gap-2" style={animDelay(3)}>
