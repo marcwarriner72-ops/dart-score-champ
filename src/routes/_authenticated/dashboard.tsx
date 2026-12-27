@@ -1,7 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronDown, PartyPopper, Target, Trophy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { runTimeAutoCorrectCheck } from "@/lib/time-autocorrect.functions";
 import {
   formatDate,
   predictionPoints,
@@ -43,6 +46,19 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 
 function Dashboard() {
   const [moreOpen, setMoreOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const autoCorrectCheck = useServerFn(runTimeAutoCorrectCheck);
+  // Start-time auto-correct (Marc, 27 Dec 2026): a throttled server
+  // check on Dashboard load so lock times track the feed's listed
+  // starts. Silent; refreshes fixtures only if a time moved.
+  useEffect(() => {
+    autoCorrectCheck()
+      .then((r) => {
+        if (r.changed > 0) queryClient.invalidateQueries({ queryKey: ["matches"] });
+      })
+      .catch(() => null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const { data: user } = useSession();
   const { data: matches = [] } = useMatches();
   const { data: predictions = [] } = useMyPredictions(user?.id);
