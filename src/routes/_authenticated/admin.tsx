@@ -18,7 +18,11 @@ import {
   setTimeAutoCorrectToggle,
   undoTimeAutoCorrect,
 } from "@/lib/time-autocorrect.functions";
-import { announceMaxEights } from "@/lib/reactions.functions";
+import {
+  announceMaxEights,
+  getReactionsToggle,
+  setReactionsToggle,
+} from "@/lib/reactions.functions";
 import { normalizeTournament, playersMatch } from "@/lib/fixture-sync";
 import { AdminSyncTabs } from "@/components/AdminSyncTabs";
 import { tournamentFormat } from "@/lib/fixture-format";
@@ -339,6 +343,7 @@ function AdminPage() {
       <LeagueBackupButton />
       <JoinCodeAdmin />
       <LiveScoresAdmin />
+      <ReactionsAdmin />
       <TimeAutoCorrectAdmin />
       <ManagePlayers />
       <AdminManager currentUserId={user?.id} />
@@ -615,6 +620,61 @@ function TimeAutoCorrectAdmin() {
     </section>
   );
 }
+
+/** Reactions switch: off hides buttons/counts and stops new reactions. */
+function ReactionsAdmin() {
+  const getToggle = useServerFn(getReactionsToggle);
+  const saveToggle = useServerFn(setReactionsToggle);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    getToggle()
+      .then((r) => setEnabled(r.enabled))
+      .catch(() => setEnabled(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function onToggle(next: boolean) {
+    setBusy(true);
+    try {
+      const r = await saveToggle({ data: { enabled: next } });
+      setEnabled(r.enabled);
+      toast.success(r.enabled ? "Reactions switched on" : "Reactions switched off");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save the switch");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel mt-6 space-y-2 p-4">
+      <h2 className="font-display text-xl font-bold uppercase">👏 Reactions</h2>
+      <p className="text-xs text-muted-foreground">
+        Emoji reactions on finished results, revealed picks and banter chat
+        messages. Switching off hides the buttons and counts everywhere and
+        stops new reactions — existing ones are kept and come back when you
+        switch it on again. Chat, pinning and max-8 posts are unaffected.
+      </p>
+      <p className="text-sm">
+        Currently:{" "}
+        <span className="font-bold text-primary">
+          {enabled === null ? "…" : enabled ? "ON" : "OFF"}
+        </span>
+      </p>
+      <Button
+        className="h-10"
+        variant={enabled ? "secondary" : "default"}
+        disabled={busy || enabled === null}
+        onClick={() => onToggle(!enabled)}
+      >
+        {busy ? "Saving…" : enabled ? "Switch reactions off" : "Switch reactions on"}
+      </Button>
+    </section>
+  );
+}
+
 
 function AdminManager({ currentUserId }: { currentUserId: string | undefined }) {
   const queryClient = useQueryClient();
