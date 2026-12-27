@@ -10,6 +10,7 @@ import { upsertManualFixtures } from "@/lib/manual-fixtures.functions";
 import { suggestMatchResult } from "@/lib/result-suggestions.functions";
 import { buildBracketRounds } from "@/lib/bracket-rounds.functions";
 import { getJoinCode, setJoinCode } from "@/lib/join-code.functions";
+import { getLiveScoresToggle, setLiveScoresToggle } from "@/lib/live-scores.functions";
 import { announceMaxEights } from "@/lib/reactions.functions";
 import { normalizeTournament, playersMatch } from "@/lib/fixture-sync";
 import { AdminSyncTabs } from "@/components/AdminSyncTabs";
@@ -330,6 +331,7 @@ function AdminPage() {
 
       <LeagueBackupButton />
       <JoinCodeAdmin />
+      <LiveScoresAdmin />
       <ManagePlayers />
       <AdminManager currentUserId={user?.id} />
 
@@ -401,6 +403,59 @@ function JoinCodeAdmin() {
           {busy ? "Saving…" : "Change code"}
         </Button>
       </div>
+    </section>
+  );
+}
+
+/** Live scores trial kill switch: off stops all feed fetching instantly. */
+function LiveScoresAdmin() {
+  const getToggle = useServerFn(getLiveScoresToggle);
+  const saveToggle = useServerFn(setLiveScoresToggle);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    getToggle()
+      .then((r) => setEnabled(r.enabled))
+      .catch(() => setEnabled(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function onToggle(next: boolean) {
+    setBusy(true);
+    try {
+      const r = await saveToggle({ data: { enabled: next } });
+      setEnabled(r.enabled);
+      toast.success(r.enabled ? "Live scores switched on" : "Live scores switched off");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save the switch");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel mt-6 space-y-2 p-4">
+      <h2 className="font-display text-xl font-bold uppercase">🔴 Live scores (trial)</h2>
+      <p className="text-xs text-muted-foreground">
+        In-play sets score from the free feed, checked once a minute only while a
+        match is on. Read-only — results still need entering by hand. If it
+        misbehaves, switch it off here and it stops instantly.
+      </p>
+      <p className="text-sm">
+        Currently:{" "}
+        <span className="font-bold text-primary">
+          {enabled === null ? "…" : enabled ? "ON" : "OFF"}
+        </span>
+      </p>
+      <Button
+        className="h-10"
+        variant={enabled ? "secondary" : "default"}
+        disabled={busy || enabled === null}
+        onClick={() => onToggle(!enabled)}
+      >
+        {busy ? "Saving…" : enabled ? "Switch live scores off" : "Switch live scores on"}
+      </Button>
     </section>
   );
 }
