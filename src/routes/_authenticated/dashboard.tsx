@@ -16,6 +16,7 @@ import { NextFixtureCountdown } from "@/components/NextFixtureCountdown";
 import { LiveMatchPredictions } from "@/components/LiveMatchPredictions";
 import { TodaySummary } from "@/components/TodaySummary";
 import { LiveSessionScoreboard } from "@/components/LiveSessionScoreboard";
+import { LiveScoresCard } from "@/components/LiveScore";
 import { FixturePosterButton, ShareTableButton } from "@/components/ShareButtons";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -101,6 +102,8 @@ function Dashboard() {
           </p>
         </section>
       )}
+
+      <LiveScoresCard matches={matches} />
 
       <div className="mt-4">
         <NextFixtureCountdown matches={matches} />
