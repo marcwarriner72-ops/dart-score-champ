@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Megaphone, Send, Trash2 } from "lucide-react";
+import { Megaphone, RefreshCw, Send, Sparkles, Trash2 } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { generateTickerDraft, publishTicker } from "@/lib/admin-tools.functions";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -31,14 +33,22 @@ export function NewsTicker() {
 
 export function NewsAdmin() {
   const [message, setMessage] = useState("");
+  const [seed, setSeed] = useState(0);
+  const [generated, setGenerated] = useState(false);
   const qc = useQueryClient();
   const { data, isError } = useNews();
+  const generateDraft = useServerFn(generateTickerDraft);
+  const publishTickerFn = useServerFn(publishTicker);
+  // Two-step: Generate only fills the editable preview below —
+  // nothing goes live until Marc taps Publish ticker.
+  const generate = useMutation({
+    mutationFn: async (nextSeed: number) => generateDraft({ data: { seed: nextSeed } }),
+    onSuccess: (r) => { setMessage(r.draft); setGenerated(true); toast.success("Ticker draft ready — edit it, then Publish"); },
+    onError: (e) => toast.error(e.message),
+  });
   const publish = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.from("news_updates").insert({ message: message.trim() });
-      if (error) throw error;
-    },
-    onSuccess: () => { setMessage(""); qc.invalidateQueries({ queryKey: ["darts-news"] }); toast.success("News update published"); },
+    mutationFn: async () => { await publishTickerFn({ data: { message: message.trim() } }); },
+    onSuccess: () => { setMessage(""); setGenerated(false); qc.invalidateQueries({ queryKey: ["darts-news"] }); toast.success("Ticker published"); },
     onError: (e) => toast.error(e.message),
   });
   const remove = useMutation({
@@ -52,9 +62,23 @@ export function NewsAdmin() {
   return (
     <section className="space-y-4 pt-3">
       <h3 className="font-display text-2xl">Breaking news</h3>
+      <div className="space-y-2 rounded-lg bg-secondary/50 p-3">
+        <p className="text-sm font-bold">Auto ticker</p>
+        <p className="text-xs text-muted-foreground">One tap writes a draft from the latest results, league and next session. Edit it below — nothing goes live until you tap Publish ticker.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" className="h-11 gap-2" disabled={generate.isPending} onClick={() => generate.mutate(seed)}>
+            <Sparkles className="size-4" /> {generate.isPending ? "Writing ticker…" : "Generate new ticker"}
+          </Button>
+          {generated && (
+            <Button type="button" variant="secondary" className="h-11 gap-2" disabled={generate.isPending} onClick={() => { const n = seed + 1; setSeed(n); generate.mutate(n); }}>
+              <RefreshCw className="size-4" /> Regenerate
+            </Button>
+          )}
+        </div>
+      </div>
       <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (message.trim()) publish.mutate(); }}>
         <Textarea aria-label="News update" placeholder="Withdrawals, schedule changes or big darts news…" maxLength={500} required value={message} onChange={(e) => setMessage(e.target.value)} />
-        <div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{message.length}/500</span><Button disabled={!message.trim() || publish.isPending}><Send /> Publish update</Button></div>
+        <div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{message.length}/500</span><Button disabled={!message.trim() || publish.isPending}><Send /> Publish ticker</Button></div>
       </form>
       {isError && <p role="alert" className="text-sm text-destructive">Could not load news updates.</p>}
       <ul className="divide-y divide-border">
