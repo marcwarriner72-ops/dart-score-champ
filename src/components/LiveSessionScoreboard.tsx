@@ -3,7 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Crown } from "lucide-react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { PlayerFlag } from "@/components/PlayerFlag";
-import { useLiveScores } from "@/components/LiveScore";
+import { FlipScore, LiveDot, useLiveScores } from "@/components/LiveScore";
+import { CountUp } from "@/components/Animations";
 import {
   isPlaceholderMatch,
   matchTournament,
@@ -170,7 +171,7 @@ export function LiveSessionScoreboard() {
                 key={p.id}
                 className={`flex items-center gap-3 rounded-lg px-3 py-2 ${
                   leading
-                    ? "bg-primary/20 ring-1 ring-primary/70"
+                    ? "leader-glow bg-primary/20 ring-1 ring-primary/70"
                     : "bg-secondary/50"
                 }`}
               >
@@ -187,7 +188,7 @@ export function LiveSessionScoreboard() {
                     leading ? "text-primary" : ""
                   }`}
                 >
-                  {p.pts}
+                  <CountUp value={p.pts} />
                 </span>
               </li>
             );
@@ -235,7 +236,7 @@ export function LiveSessionScoreboard() {
                 </span>
               ) : liveScores[m.id]?.state === "live" || liveScores[m.id]?.state === "finished" ? (
                 <span className="shrink-0 font-display text-lg font-bold tabular-nums text-destructive">
-                  🔴 {liveScores[m.id].score_a}–{liveScores[m.id].score_b}
+                  <LiveDot /> <FlipScore a={liveScores[m.id].score_a} b={liveScores[m.id].score_b} />
                 </span>
               ) : (
                 <span className="shrink-0 text-xs font-bold uppercase tracking-wide text-muted-foreground">
