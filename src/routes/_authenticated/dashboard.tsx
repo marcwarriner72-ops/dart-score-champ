@@ -18,6 +18,7 @@ import { TodaySummary } from "@/components/TodaySummary";
 import { LiveSessionScoreboard } from "@/components/LiveSessionScoreboard";
 import { LiveScoresCard } from "@/components/LiveScore";
 import { FixturePosterButton, ShareTableButton } from "@/components/ShareButtons";
+import { CountUp, MaxEightConfetti, animDelay } from "@/components/Animations";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
@@ -85,14 +86,17 @@ function Dashboard() {
       subtitle={hasActive && currentTournament ? currentTournament : "Waiting for the next competition"}
     >
       {/* Declutter (26 Dec): three headline cards, everything else folded under More. */}
-      <TodaySummary matches={matches} predictions={predictions} />
+      <MaxEightConfetti matches={matches} predictions={predictions} userId={user?.id} />
+      <div className="anim-card" style={animDelay(0)}>
+        <TodaySummary matches={matches} predictions={predictions} />
+      </div>
 
-      <div className="mt-4">
+      <div className="anim-card mt-4" style={animDelay(1)}>
         <LiveSessionScoreboard />
       </div>
 
       {champion && (
-        <section className="panel mt-4 border-gold/60 p-4 text-center">
+        <section className="panel anim-card mt-4 border-gold/60 p-4 text-center" style={animDelay(2)}>
           <PartyPopper className="mx-auto size-8 text-gold" />
           <h2 className="mt-1 font-display text-2xl font-bold uppercase text-gradient-gold">
             Congratulations {champion.display_name}!
@@ -105,11 +109,11 @@ function Dashboard() {
 
       <LiveScoresCard matches={matches} />
 
-      <div className="mt-4">
+      <div className="anim-card mt-4" style={animDelay(2)}>
         <NextFixtureCountdown matches={matches} />
       </div>
 
-      <div className="mt-3 grid grid-cols-3 gap-2">
+      <div className="anim-card mt-3 grid grid-cols-3 gap-2" style={animDelay(3)}>
         <ShareTableButton tournament={currentTournament ?? ""} rows={board} compact />
         <FixturePosterButton compact />
         <Button
@@ -126,11 +130,11 @@ function Dashboard() {
 
       {moreOpen && (
         <>
-          <div className="mt-4">
+          <div className="anim-card mt-4" style={animDelay(0)}>
             <LiveMatchPredictions />
           </div>
 
-          <section className="panel mt-4 p-4">
+          <section className="panel anim-card mt-4 p-4" style={animDelay(1)}>
             <div className="flex items-center gap-2">
               <Target className="size-4 text-accent" />
               <h2 className="font-display text-xl font-bold uppercase">Last match played</h2>
@@ -168,7 +172,7 @@ function Dashboard() {
             )}
           </section>
 
-          <section className="panel mt-4 p-4">
+          <section className="panel anim-card mt-4 p-4" style={animDelay(2)}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Trophy className="size-4 text-gold" />
@@ -185,7 +189,7 @@ function Dashboard() {
                     <span className="mr-2 font-display text-lg text-gold">{i + 1}</span>
                     {row.display_name}
                   </span>
-                  <span className="font-bold">{row.points ?? 0}</span>
+                  <CountUp value={row.points ?? 0} className="font-bold tabular-nums" />
                 </li>
               ))}
               {board.length === 0 && (
