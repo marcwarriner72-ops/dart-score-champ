@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { getNextDartsEvent } from "@/lib/sportsdb.functions";
 import { formatDate, isPlaceholderMatch, matchFormatLabel, type Match } from "@/lib/league";
 import { PlayerFlag } from "@/components/PlayerFlag";
+import { OddsStrip, useMatchOdds } from "@/components/OddsForm";
 
 
 function parts(ms: number) {
@@ -21,7 +22,8 @@ function parts(ms: number) {
 }
 
 /** Live countdown panel to the next fixture that hasn't thrown off yet. */
-export function NextFixtureCountdown({ matches }: { matches: Match[] }) {
+export function NextFixtureCountdown({ matches, myWinner }: { matches: Match[]; myWinner?: string | null }) {
+  const { data: oddsMap = {} } = useMatchOdds(matches);
   const [now, setNow] = useState(() => Date.now());
   const fetchNextEvent = useServerFn(getNextDartsEvent);
 
@@ -113,6 +115,7 @@ export function NextFixtureCountdown({ matches }: { matches: Match[] }) {
         <span className="text-accent">vs</span> <PlayerFlag name={next.player_b} /> {next.player_b}
       </p>
       <p className="text-xs text-muted-foreground">{meta}</p>
+      <OddsStrip match={next} odds={oddsMap[next.id]} myWinner={myWinner} compact />
       <div className="mt-3 grid grid-cols-4 gap-2">
         <Unit value={days} label="Days" />
         <Unit value={hours} label="Hrs" />
