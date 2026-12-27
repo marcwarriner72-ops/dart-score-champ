@@ -3,7 +3,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ImagePlus, MessageCircle, Pin, PinOff, Send, SmilePlus, Trash2, X, ShieldAlert } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
-import { getPinnedMessage, setPinnedMessage } from "@/lib/reactions.functions";
+import {
+  getPinnedMessage,
+  setPinnedMessage,
+  getReactionsEnabled,
+  toggleMessageReaction,
+} from "@/lib/reactions.functions";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -45,7 +50,7 @@ export const Route = createFileRoute("/_authenticated/chat")({
   }),
 });
 
-const REACTIONS = ["👍", "❤️", "😂", "👏", "🤡", "🔥", "😮", "🎯"];
+const REACTIONS = ["👍", "❤️", "😂", "👏", "🤡", "🔥", "😮", "🎯"] as const;
 const NAME_COLORS = ["text-primary", "text-gold", "text-accent", "text-destructive", "text-chart-2", "text-chart-3", "text-chart-4", "text-chart-5"];
 function nameColor(id: string) {
   let h = 0;
@@ -218,20 +223,33 @@ function ChatPage() {
     void typingChannel.current?.send({ type: "broadcast", event: "typing", payload: { user_id: user.id } });
   }
 
+  // Admin reactions switch: OFF hides chat reaction buttons/counts and
+  // the server rejects new ones; existing reactions are kept.
+  const fetchReactionsEnabled = useServerFn(getReactionsEnabled);
+  const saveMessageReaction = useServerFn(toggleMessageReaction);
+  const { data: reactionsState } = useQuery({
+    queryKey: ["reactions-enabled"],
+    queryFn: () => fetchReactionsEnabled(),
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+  });
+  const reactionsOn = reactionsState?.enabled !== false;
+
   const [floats, setFloats] = useState<{ id: number; msg: string; emoji: string }[]>([]);
   async function react(messageId: string, emoji: string) {
+    if (!reactionsOn) return;
     const fid = Date.now() + Math.random();
     setFloats((f) => [...f, { id: fid, msg: messageId, emoji }]);
     setTimeout(() => setFloats((f) => f.filter((x) => x.id !== fid)), 1200);
     if (!user) return;
     setPickerFor(null);
-    const mine = reactions.find((r) => r.message_id === messageId && r.user_id === user.id);
-    const res = mine
-      ? mine.emoji === emoji
-        ? await supabase.from("message_reactions").delete().eq("id", mine.id)
-        : await supabase.from("message_reactions").update({ emoji }).eq("id", mine.id)
-      : await supabase.from("message_reactions").insert({ message_id: messageId, user_id: user.id, emoji });
-    if (res.error) toast.error("Couldn't save reaction");
+    try {
+      await saveMessageReaction({
+        data: { messageId, emoji: emoji as (typeof REACTIONS)[number] },
+      });
+    } catch {
+      toast.error("Couldn't save reaction");
+    }
     queryClient.invalidateQueries({ queryKey: ["message-reactions"] });
   }
 
@@ -435,13 +453,13 @@ function ChatPage() {
                       mine
                         ? "rounded-br-sm bg-primary text-primary-foreground"
                         : "rounded-bl-sm bg-secondary text-secondary-foreground"
-                    } ${msgReactions.length ? "mb-3" : ""}`}
+                    } ${reactionsOn && msgReactions.length ? "mb-3" : ""}`}
                     onContextMenu={(e) => {
                       e.preventDefault();
-                      setPickerFor(m.id);
+                      if (reactionsOn) setPickerFor(m.id);
                     }}
                     onTouchStart={() => {
-                      pressTimer.current = setTimeout(() => setPickerFor(m.id), 450);
+                      pressTimer.current = setTimeout(() => reactionsOn && setPickerFor(m.id), 450);
                     }}
                     onTouchEnd={() => pressTimer.current && clearTimeout(pressTimer.current)}
                     onTouchMove={() => pressTimer.current && clearTimeout(pressTimer.current)}
@@ -451,7 +469,7 @@ function ChatPage() {
                     <span className="mt-0.5 flex items-center justify-end gap-2 text-[10px] tabular-nums opacity-70">
                       {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                     </span>
-                    {msgReactions.length > 0 && (
+                    {reactionsOn && msgReactions.length > 0 && (
                       <div className="absolute -bottom-3 right-2 flex items-center gap-0.5 rounded-full border border-border bg-card px-1.5 py-0.5 text-xs text-foreground shadow">
                         {Object.entries(counts).map(([e, n]) => (
                           <button key={e} type="button" onClick={() => react(m.id, e)} className="flex items-center">
@@ -463,9 +481,11 @@ function ChatPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-2 px-1 text-muted-foreground">
-                    <button type="button" aria-label="React" onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)}>
-                      <SmilePlus className="size-3.5" />
-                    </button>
+                    {reactionsOn && (
+                      <button type="button" aria-label="React" onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)}>
+                        <SmilePlus className="size-3.5" />
+                      </button>
+                    )}
                     {isAdmin && (
                       <button
                         type="button"
@@ -482,7 +502,7 @@ function ChatPage() {
                       </button>
                     )}
                   </div>
-                  {pickerFor === m.id && (
+                  {reactionsOn && pickerFor === m.id && (
                     <div className="flex gap-1 rounded-full border border-border bg-card px-2 py-1 shadow-lg">
                       {REACTIONS.map((e) => (
                         <button key={e} type="button" onClick={() => react(m.id, e)} className={`relative rounded-full p-1 text-lg transition-transform hover:scale-125 active:scale-90 ${myReaction === e ? "bg-secondary" : ""}`}>
