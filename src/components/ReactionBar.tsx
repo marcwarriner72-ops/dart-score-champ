@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -23,6 +24,7 @@ export function ReactionBar({ target, label }: { target: string; label: string }
   const counts = entry?.counts ?? {};
   const mine = entry?.mine ?? null;
 
+  const [floats, setFloats] = useState<{ id: number; emoji: string }[]>([]);
   const react = useMutation({
     mutationFn: (emoji: (typeof REACTION_EMOJIS)[number]) =>
       toggle({ data: { target, emoji } }),
@@ -42,8 +44,13 @@ export function ReactionBar({ target, label }: { target: string; label: string }
             aria-label={`React ${emoji} to ${label}`}
             aria-pressed={active}
             disabled={react.isPending}
-            onClick={() => react.mutate(emoji)}
-            className={`flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-xs transition-transform active:scale-90 ${
+            onClick={() => {
+              const id = Date.now() + Math.random();
+              setFloats((f) => [...f, { id, emoji }]);
+              setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 1200);
+              react.mutate(emoji);
+            }}
+            className={`relative flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-xs transition-transform active:scale-90 ${
               active
                 ? "border-primary bg-primary/20"
                 : n > 0
@@ -51,6 +58,9 @@ export function ReactionBar({ target, label }: { target: string; label: string }
                   : "border-transparent opacity-50 hover:opacity-100"
             }`}
           >
+            {floats.filter((f) => f.emoji === emoji).map((f) => (
+              <span key={f.id} className="reaction-float" aria-hidden>{f.emoji}</span>
+            ))}
             <span>{emoji}</span>
             {n > 0 && <span className="text-[10px] font-bold tabular-nums">{n}</span>}
           </button>
