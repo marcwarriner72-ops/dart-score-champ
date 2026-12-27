@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Trophy } from "lucide-react";
 import { playCheer } from "@/lib/sound";
 import { provisionalPoints } from "@/lib/live-sync";
@@ -11,6 +11,7 @@ import { RowListSkeleton } from "@/components/Skeletons";
 import { LiveSessionScoreboard } from "@/components/LiveSessionScoreboard";
 import { FixturePosterButton, ShareTableButton } from "@/components/ShareButtons";
 import { PlayerCards } from "@/components/PlayerCards";
+import { CountUp, animDelay } from "@/components/Animations";
 import {
   useProfiles,
   useSession,
@@ -107,6 +108,32 @@ function LeaderboardPage() {
   }, [baseRows, liveOn, provisional]);
   const baseRank = new Map(baseRows.map((r, i) => [r.user_id, i]));
 
+  // Movement vs the positions this phone last saw (animation pack).
+  const [prevPositions, setPrevPositions] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!current) return;
+    try {
+      const raw = localStorage.getItem(`table-positions:${current}`);
+      setPrevPositions(raw ? (JSON.parse(raw) as Record<string, number>) : {});
+    } catch {
+      setPrevPositions({});
+    }
+  }, [current]);
+  const orderKey = rows.map((r) => r.user_id).join(",");
+  useEffect(() => {
+    if (!current || rows.length === 0) return;
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(
+          `table-positions:${current}`,
+          JSON.stringify(Object.fromEntries(rows.map((r, i) => [r.user_id, i]))),
+        );
+      } catch { /* storage unavailable */ }
+    }, 1500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, orderKey]);
+
   return (
     <AppShell title="Table" subtitle="Standings reset each tournament">
       {tournaments.length > 0 && (
@@ -139,7 +166,7 @@ function LeaderboardPage() {
         <button
           type="button"
           onClick={playCheer}
-          className="chalkboard mt-4 w-full rounded-xl p-4 text-left"
+          className="chalkboard leader-glow mt-4 w-full rounded-xl p-4 text-left"
           aria-label="Play crowd cheer"
         >
           <div className="flex items-center gap-4">
@@ -153,7 +180,7 @@ function LeaderboardPage() {
               <p className="chalk-text truncate font-display text-3xl font-bold uppercase">
                 {rows[0]?.display_name}
               </p>
-              <p className="font-display text-lg text-accent">{rows[0]?.points ?? 0} pts</p>
+              <p className="font-display text-lg text-accent"><CountUp value={rows[0]?.points ?? 0} /> pts</p>
             </div>
           </div>
         </button>
@@ -172,12 +199,15 @@ function LeaderboardPage() {
           <ol className="space-y-2">
             {rows.map((row, i) => {
               const isMe = row.user_id === user?.id;
+              const prevPos = row.user_id ? prevPositions[row.user_id] : undefined;
+              const move = prevPos == null ? 0 : prevPos - i;
               return (
                 <li
                   key={row.user_id}
-                  className={`panel grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 p-3 ${
+                  style={animDelay(i)}
+                  className={`panel anim-card grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 p-3 ${
                     isMe ? "ring-1 ring-primary/60" : ""
-                  }`}
+                  } ${i === 0 ? "leader-glow" : ""}`}
                 >
                   <span
                     className={`grid size-9 shrink-0 place-items-center rounded-full font-display text-lg font-bold ${
@@ -199,6 +229,8 @@ function LeaderboardPage() {
                   <div className="min-w-0">
                     <p className="truncate font-semibold">
                       {row.display_name}
+                      {move > 0 && <span className="ml-2 text-xs font-bold text-primary" aria-label={`up ${move}`}>▲{move}</span>}
+                      {move < 0 && <span className="ml-2 text-xs font-bold text-destructive" aria-label={`down ${-move}`}>▼{-move}</span>}
                       {isMe && <span className="ml-2 text-xs text-primary">you</span>}
                     </p>
                     <p className="text-xs text-muted-foreground">
@@ -206,9 +238,10 @@ function LeaderboardPage() {
                     </p>
                   </div>
                   <span className="shrink-0 text-right">
-                    <span className="block font-display text-2xl font-bold tabular-nums">
-                      {(row.points ?? 0) + (liveOn ? (provisional.get(row.user_id ?? "") ?? 0) : 0)}
-                    </span>
+                    <CountUp
+                      value={(row.points ?? 0) + (liveOn ? (provisional.get(row.user_id ?? "") ?? 0) : 0)}
+                      className="block font-display text-2xl font-bold tabular-nums"
+                    />
                     {liveOn && (() => {
                       const prov = provisional.get(row.user_id ?? "") ?? 0;
                       const move = (baseRank.get(row.user_id) ?? i) - i;
