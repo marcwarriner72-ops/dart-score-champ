@@ -77,6 +77,20 @@ const updatedLabel = (iso: string) =>
     timeZone: "Europe/London",
   });
 
+/** Pulsing live dot (animation pack). */
+export function LiveDot() {
+  return <span className="live-dot" aria-hidden />;
+}
+
+/** Sets score that flips when it changes (animation pack). */
+export function FlipScore({ a, b, className }: { a: number | null; b: number | null; className?: string }) {
+  return (
+    <span key={`${a}-${b}`} className={`score-flip tabular-nums ${className ?? ""}`}>
+      {a}–{b}
+    </span>
+  );
+}
+
 /** One-line live score for a match, or null when there's nothing to show. */
 export function LiveScoreLine({
   match,
@@ -90,8 +104,8 @@ export function LiveScoreLine({
   const live = score.state === "live";
   return (
     <p className="text-sm font-bold tabular-nums" aria-live="polite">
-      {live ? "🔴 LIVE — " : "Full time on feed — "}
-      {match.player_a} {score.score_a}–{score.score_b} {match.player_b}
+      {live ? <><LiveDot /> LIVE — </> : "Full time on feed — "}
+      {match.player_a} <FlipScore a={score.score_a} b={score.score_b} /> {match.player_b}
       {live && score.detail ? (
         <span className="font-semibold text-muted-foreground"> · {score.detail}</span>
       ) : null}
@@ -119,9 +133,9 @@ export function LiveScoresCard({ matches }: { matches: Match[] }) {
   const anyUnavailable = candidates.some((m) => scores[m.id]?.state === "unavailable");
 
   return (
-    <section className="panel mt-4 border-destructive/50 p-4" aria-label="Live scores">
+    <section className="panel anim-card mt-4 border-destructive/50 p-4" aria-label="Live scores">
       <div className="flex items-center gap-2">
-        <h2 className="font-display text-xl font-bold uppercase">🔴 Live now</h2>
+        <h2 className="font-display text-xl font-bold uppercase"><LiveDot /> Live now</h2>
         <span className="ml-auto text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
           Trial · updates every minute
         </span>
@@ -132,9 +146,7 @@ export function LiveScoresCard({ matches }: { matches: Match[] }) {
             <li key={m.id}>
               <p className="font-display text-lg font-bold uppercase">
                 <PlayerFlag name={m.player_a} /> {m.player_a}{" "}
-                <span className="text-accent">
-                  {scores[m.id].score_a}–{scores[m.id].score_b}
-                </span>{" "}
+                <FlipScore a={scores[m.id].score_a} b={scores[m.id].score_b} className="text-accent" />{" "}
                 <PlayerFlag name={m.player_b} /> {m.player_b}
               </p>
               <LiveScoreLine match={m} score={scores[m.id]} />
