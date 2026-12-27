@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ImagePlus, MessageCircle, Pin, PinOff, Send, SmilePlus, Trash2, X, ShieldAlert } from "lucide-react";
@@ -218,7 +218,11 @@ function ChatPage() {
     void typingChannel.current?.send({ type: "broadcast", event: "typing", payload: { user_id: user.id } });
   }
 
+  const [floats, setFloats] = useState<{ id: number; msg: string; emoji: string }[]>([]);
   async function react(messageId: string, emoji: string) {
+    const fid = Date.now() + Math.random();
+    setFloats((f) => [...f, { id: fid, msg: messageId, emoji }]);
+    setTimeout(() => setFloats((f) => f.filter((x) => x.id !== fid)), 1200);
     if (!user) return;
     setPickerFor(null);
     const mine = reactions.find((r) => r.message_id === messageId && r.user_id === user.id);
@@ -403,7 +407,7 @@ function ChatPage() {
             description="Be the first to start the banter before the next throw-off."
           />
         ) : (
-          messages.map((m) => {
+          messages.map((m, mi) => {
             const mine = m.user_id === user?.id;
             const person = people.get(m.user_id);
             const canDelete = mine || !!isAdmin;
@@ -414,7 +418,8 @@ function ChatPage() {
             return (
               <div
                 key={m.id}
-                className={`group flex items-end gap-2 ${mine ? "flex-row-reverse" : "flex-row"}`}
+                style={{ "--anim-delay": `${Math.min(mi, 8) * 35}ms` } as CSSProperties}
+                className={`chat-in group flex items-end gap-2 ${mine ? "flex-row-reverse" : "flex-row"}`}
               >
                 <PlayerAvatar
                   path={person?.avatar}
@@ -480,7 +485,10 @@ function ChatPage() {
                   {pickerFor === m.id && (
                     <div className="flex gap-1 rounded-full border border-border bg-card px-2 py-1 shadow-lg">
                       {REACTIONS.map((e) => (
-                        <button key={e} type="button" onClick={() => react(m.id, e)} className={`rounded-full p-1 text-lg transition-transform hover:scale-125 ${myReaction === e ? "bg-secondary" : ""}`}>
+                        <button key={e} type="button" onClick={() => react(m.id, e)} className={`relative rounded-full p-1 text-lg transition-transform hover:scale-125 active:scale-90 ${myReaction === e ? "bg-secondary" : ""}`}>
+                          {floats.filter((f) => f.msg === m.id && f.emoji === e).map((f) => (
+                            <span key={f.id} className="reaction-float" aria-hidden>{f.emoji}</span>
+                          ))}
                           {e}
                         </button>
                       ))}
