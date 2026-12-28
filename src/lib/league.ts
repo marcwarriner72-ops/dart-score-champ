@@ -227,12 +227,22 @@ export function useMatches() {
     refetchInterval: 30000,
     queryKey: ["matches"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("matches")
-        .select("*")
-        .order("starts_at", { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as Match[];
+      // Paginate: PostgREST caps one response at 1000 rows.
+      const pageSize = 1000;
+      const all: Match[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await supabase
+          .from("matches")
+          .select("*")
+          .order("starts_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        const rows = (data ?? []) as Match[];
+        all.push(...rows);
+        if (rows.length < pageSize) break;
+      }
+      return all;
     },
   });
 }
@@ -242,12 +252,23 @@ export function useMyPredictions(userId: string | undefined) {
     queryKey: ["my-predictions", userId],
     enabled: !!userId,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("predictions")
-        .select("*")
-        .eq("user_id", userId!);
-      if (error) throw error;
-      return (data ?? []) as Prediction[];
+      // Paginate: PostgREST caps one response at 1000 rows.
+      const pageSize = 1000;
+      const all: Prediction[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await supabase
+          .from("predictions")
+          .select("*")
+          .eq("user_id", userId!)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        const rows = (data ?? []) as Prediction[];
+        all.push(...rows);
+        if (rows.length < pageSize) break;
+      }
+      return all;
     },
   });
 }
