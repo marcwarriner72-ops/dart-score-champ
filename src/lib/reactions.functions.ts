@@ -38,15 +38,22 @@ async function logEvent(job: string, payload: unknown) {
 
 async function readEvents(job: string, limit = 5000): Promise<unknown[]> {
   const db = await admin();
-  const { data, error } = await db
-    .from("api_usage_log")
-    .select("mode")
-    .eq("job", job)
-    .order("logged_at", { ascending: true })
-    .limit(limit);
-  if (error || !data) return [];
+  // Paginate: PostgREST caps one response at 1000 rows, so a bare
+  // .limit(5000) silently dropped the newest reaction events.
+  const rows: { mode: string | null }[] = [];
+  for (let from = 0; from < limit; from += 1000) {
+    const { data, error } = await db
+      .from("api_usage_log")
+      .select("mode")
+      .eq("job", job)
+      .order("logged_at", { ascending: true })
+      .range(from, Math.min(from + 999, limit - 1));
+    if (error || !data) return [];
+    rows.push(...(data as { mode: string | null }[]));
+    if (data.length < 1000) break;
+  }
   const out: unknown[] = [];
-  for (const row of data as { mode: string | null }[]) {
+  for (const row of rows) {
     if (!row.mode) continue;
     try {
       out.push(JSON.parse(row.mode));
