@@ -317,9 +317,25 @@ export function useVisiblePredictions() {
   return useQuery({
     queryKey: ["all-predictions"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("predictions").select("*");
-      if (error) throw error;
-      return (data ?? []) as Prediction[];
+      // PostgREST caps a single response at 1000 rows; with more than
+      // 1000 predictions stored, an unpaged select silently dropped the
+      // newest picks (Bradwell missing from the 28 Dec reveal). Page
+      // through in a stable order until a short page comes back.
+      const pageSize = 1000;
+      const all: Prediction[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await supabase
+          .from("predictions")
+          .select("*")
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        const rows = (data ?? []) as Prediction[];
+        all.push(...rows);
+        if (rows.length < pageSize) break;
+      }
+      return all;
     },
   });
 }
