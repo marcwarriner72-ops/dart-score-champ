@@ -338,6 +338,7 @@ export const generateTickerDraft = createServerFn({ method: "POST" })
         supabaseAdmin,
         "predictions",
         "match_id, user_id, predicted_winner, score_a, score_b, guess_180s",
+        "created_at",
       )) as TickerPick[]
     ).filter((p) => finishedIds.has(p.match_id));
     const picksByMatch = new Map<string, TickerPick[]>();
