@@ -172,11 +172,20 @@ function ChatPage() {
   const { data: reactions = [] } = useQuery({
     queryKey: ["message-reactions"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("message_reactions")
-        .select("id, message_id, user_id, emoji");
-      if (error) throw error;
-      return data as Reaction[];
+      // Paginate: PostgREST caps one response at 1000 rows.
+      const all: Reaction[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase
+          .from("message_reactions")
+          .select("id, message_id, user_id, emoji")
+          .order("id", { ascending: true })
+          .range(from, from + 999);
+        if (error) throw error;
+        const rows = (data ?? []) as Reaction[];
+        all.push(...rows);
+        if (rows.length < 1000) break;
+      }
+      return all;
     },
   });
   const reactionsByMsg = useMemo(() => {
