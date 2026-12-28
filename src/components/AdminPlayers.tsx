@@ -61,9 +61,21 @@ export function ProxyPredictions() {
     queryKey: ["proxy-picks", userId],
     enabled: !!userId,
     queryFn: async () => {
-      const { data, error } = await supabase.from("predictions").select("match_id").eq("user_id", userId);
-      if (error) throw error;
-      return (data ?? []).map((r) => r.match_id);
+      // Paginate: PostgREST caps one response at 1000 rows.
+      const ids: string[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase
+          .from("predictions")
+          .select("match_id")
+          .eq("user_id", userId)
+          .order("id", { ascending: true })
+          .range(from, from + 999);
+        if (error) throw error;
+        const rows = data ?? [];
+        ids.push(...rows.map((r) => r.match_id));
+        if (rows.length < 1000) break;
+      }
+      return ids;
     },
   });
 
