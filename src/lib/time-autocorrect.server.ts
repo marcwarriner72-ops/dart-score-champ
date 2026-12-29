@@ -44,7 +44,10 @@ type Db = SupabaseClient<Database>;
 export const TIME_AUTOCORRECT_THROTTLE_MS = 3 * 60_000;
 const MIN_LEAD_MS = 15 * 60_000;
 const MAX_SHIFT_MS = 6 * 60 * 60_000;
-const LOOKAHEAD_MS = 36 * 60 * 60_000;
+// A week ahead so a next-round tie unlocked early on an estimated
+// start (Marc, 29 Dec 2026) picks up its listed start whenever the
+// feed publishes it; the 6-hour shift safeguard still applies.
+const LOOKAHEAD_MS = 7 * 24 * 60 * 60_000;
 
 export type TimeChange = {
   logId: string;
@@ -198,7 +201,7 @@ export async function runTimeAutoCorrect(
       .lt("starts_at", new Date(now.getTime() + LOOKAHEAD_MS).toISOString())
       .is("score_a", null)
       .order("starts_at", { ascending: true })
-      .limit(40);
+      .limit(80);
     if (error) return { ...base, note: "matches query failed" };
 
     const candidates = (matches ?? []).filter(
