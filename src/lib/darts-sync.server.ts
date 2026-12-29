@@ -129,7 +129,7 @@ export async function runDailySync(db: SupabaseClient<Database>, now = new Date(
   }
 
   // 1b. Self-building rounds: create/update locked next-round
-  // placeholders and unlock any whose order of play is now published,
+  // placeholders and unlock any whose two players are now known,
   // BEFORE today's fixture inserts below — an unlocked placeholder is
   // then recognised by the dedupe instead of being added twice.
   // A bracket hiccup must never break the daily fixture sync.
@@ -454,13 +454,17 @@ export async function runCalendarImport(
 // Knockout brackets build themselves: when a round's fixtures carry
 // bracket slots, the next round appears automatically as LOCKED
 // placeholders — "Winner of A v B" v "Winner of C v D", visible to
-// everyone, predicting blanked (Marc's standing rule: visibility yes,
-// early advantage no). As each feeder match finishes, its side updates
-// to "Winner: <name>", still locked. A placeholder only unlocks into a
-// real fixture when the PDC calendar feed publishes an order of play
-// naming both players in a session — official players AND times, never
-// a guess. Unlocking updates the placeholder row in place, so nothing
-// duplicates and the bracket slot survives for the round after.
+// everyone, predicting blanked while either player is unknown
+// (visibility yes, early advantage no). As each feeder match finishes,
+// its side updates to "Winner: <name>". Marc's standing rule from
+// 29 Dec 2026: as soon as BOTH players are known, predicting unlocks
+// immediately — even before the official session/order is published —
+// using the placeholder's best estimated start. That estimate is
+// marked auto-correctable, so the calendar order and the live feed's
+// listed start times can refine it whenever they become available;
+// hand-edited times remain protected by the auto-correct safeguards.
+// Unlocking updates the placeholder row in place, so nothing duplicates
+// and the bracket slot survives for the round after.
 //
 // Bracket order is stored in external_event_id as
 // "bracket:<round-key>:<slot>" (slot 1 plays slot 2's winner, 3 plays
@@ -472,10 +476,11 @@ export async function runCalendarImport(
 // 25 Dec 2026) every later round chains automatically.
 //
 // Triggers: the daily 06:00 sync, the 15-minute reminder cron, saving a
-// result in Admin, and a "Build / unlock next round" Admin button — so
-// an order of play published overnight unlocks picks within ~15
-// minutes for the lads who work nights. Everything is idempotent:
-// re-running creates nothing twice and only writes actual changes.
+// result in Admin, throttled Dashboard loads, and a "Build / unlock
+// next round" Admin button — so a pairing completed overnight unlocks
+// picks within ~15 minutes for the lads who work nights. Everything
+// is idempotent: re-running creates nothing twice and only writes
+// actual changes.
 // ---------------------------------------------------------------------------
 
 /** Normalised round key for matching: "Quarter-finals" -> "quarter-finals". */
@@ -579,6 +584,31 @@ export function placeholderSideName(feeder: BracketMatch): string {
   return winner ? `Winner: ${winner}` : `Winner of ${feeder.player_a} v ${feeder.player_b}`;
 }
 
+/**
+ * The real pairing once BOTH feeder winners are known — Marc's
+ * 29 Dec 2026 unlock trigger. One known winner is not enough: that
+ * side stays a visible locked placeholder.
+ */
+export function knownBracketPairing(
+  feederA: BracketMatch,
+  feederB: BracketMatch,
+): [string, string] | null {
+  const a = feederWinner(feederA);
+  const b = feederWinner(feederB);
+  return a && b ? [a, b] : null;
+}
+
+function sessionLabelFor(start: Date): string {
+  const londonHour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      hour: "numeric",
+      hour12: false,
+      timeZone: "Europe/London",
+    }).format(start),
+  );
+  return londonHour < 17 ? "Afternoon" : "Evening";
+}
+
 /** Players who could still emerge from one side of a placeholder. */
 function possiblePlayers(feeder: BracketMatch): string[] {
   const winner = feederWinner(feeder);
@@ -616,11 +646,12 @@ async function fetchCalendarEvents(): Promise<IcsEvent[]> {
  * knockout bracket in the database. Safe to run any time, as often as
  * the triggers fire: it only writes rows that actually change.
  *
- * Unlock rule (never guess): a placeholder becomes a real fixture only
- * when the calendar feed's order of play for that tournament + round
- * names a pairing that fits the placeholder's two feeder matches, in a
- * session that has not started yet. Both players and the session are
- * then official; the per-match time is the usual session stagger.
+ * Unlock rule (Marc, 29 Dec 2026): a placeholder becomes a real,
+ * predictable fixture as soon as both feeder winners are known, even
+ * if the official session/order has not been published yet. It keeps
+ * the placeholder's estimated start (or the published session stagger
+ * when available) and is marked auto-correctable so later official /
+ * feed times can refine it. One known winner stays locked.
  */
 export async function runBracketRounds(
   db: SupabaseClient<Database>,
@@ -810,9 +841,6 @@ export async function runBracketRounds(
         roundCreated++;
       }
 
-      if (!isBracketPlaceholder(row)) continue; // already a real fixture
-
-      // Unlock only on a published order of play naming both players.
       const possA = possiblePlayers(feederA);
       const possB = possiblePlayers(feederB);
       const hit = published.find(
@@ -820,28 +848,91 @@ export async function runBracketRounds(
           (possA.some((x) => playersMatch(x, p.a)) && possB.some((x) => playersMatch(x, p.b))) ||
           (possA.some((x) => playersMatch(x, p.b)) && possB.some((x) => playersMatch(x, p.a))),
       );
-      if (hit) {
-        const startsAt = sessionMatchStart(hit.sessionStart, hit.index, hit.pairs, nextLabel);
-        if (startsAt.getTime() > now.getTime()) {
-          const londonHour = Number(
-            new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Europe/London" }).format(hit.sessionStart),
-          );
-          const { error: unlockError } = await db
+      const publishedStart = hit
+        ? sessionMatchStart(hit.sessionStart, hit.index, hit.pairs, nextLabel)
+        : null;
+
+      if (!isBracketPlaceholder(row)) {
+        // Already unlocked on an estimated time: when the official
+        // order later puts it in a materially different session/day,
+        // move it there. Small in-session differences are left to
+        // start-time auto-correct (which knows the feed's exact
+        // listed start), and hand-edited times are never touched.
+        if (
+          hit &&
+          publishedStart &&
+          row.starts_at_manual === false &&
+          row.status !== "finished" &&
+          publishedStart.getTime() > now.getTime() + 15 * 60000 &&
+          Math.abs(publishedStart.getTime() - new Date(row.starts_at).getTime()) > 3 * 3600000
+        ) {
+          const { error: moveError } = await db
             .from("matches")
             .update({
               player_a: hit.a,
               player_b: hit.b,
-              starts_at: startsAt.toISOString(),
-              session: londonHour < 17 ? "Afternoon" : "Evening",
+              starts_at: publishedStart.toISOString(),
+              session: sessionLabelFor(hit.sessionStart),
               match_label: `Match ${slot}`,
-              starts_at_manual: true,
+              starts_at_manual: false,
             })
-            .eq("id", row.id);
-          if (!unlockError) {
-            summary.unlocked++;
-            roundUnlocked++;
-            continue;
+            .eq("id", row.id)
+            .eq("starts_at", row.starts_at);
+          if (!moveError) {
+            summary.updated++;
+            roundUpdated++;
           }
+        }
+        continue;
+      }
+
+      // Marc's standing rule (29 Dec 2026): unlock as soon as both
+      // players are known, without waiting for the official order.
+      // A published pairing also counts as both players known.
+      const known = knownBracketPairing(feederA, feederB);
+      const pairing: [string, string] | null = known ?? (hit ? [hit.a, hit.b] : null);
+      if (pairing) {
+        const estimatedStart = sessions.length
+          ? sessionMatchStart(
+              sessions[Math.min(sessions.length - 1, Math.floor((slot - 1) / perSession))]!.start,
+              (slot - 1) % perSession,
+              perSession,
+              nextLabel,
+            )
+          : new Date(lastFeederStart + 48 * 3600000 + slot * 3600000);
+        let startsAt = publishedStart ?? new Date(row.starts_at);
+        if (startsAt.getTime() <= now.getTime() + 15 * 60000) startsAt = estimatedStart;
+        if (startsAt.getTime() <= now.getTime() + 15 * 60000) {
+          // Never unlock into an already-locked window: give a short
+          // predictable window and let auto-correct move it later
+          // when the real listed start appears.
+          startsAt = new Date(now.getTime() + 2 * 3600000);
+        }
+        const { error: unlockError } = await db
+          .from("matches")
+          .update({
+            player_a: pairing[0],
+            player_b: pairing[1],
+            starts_at: startsAt.toISOString(),
+            session: sessionLabelFor(hit?.sessionStart ?? startsAt),
+            match_label: `Match ${slot}`,
+            // Estimated/official-session times stay auto-correctable;
+            // only Marc's hand edits (manual-note log) are protected.
+            starts_at_manual: false,
+          })
+          .eq("id", row.id);
+        if (!unlockError) {
+          row = {
+            ...row,
+            player_a: pairing[0],
+            player_b: pairing[1],
+            starts_at: startsAt.toISOString(),
+            starts_at_manual: false,
+          };
+          nextBySlot.set(slot, row);
+          summary.unlocked++;
+          roundUnlocked++;
+          continue;
         }
       }
 
@@ -863,13 +954,44 @@ export async function runBracketRounds(
     summary.notes.push(
       `${tournament} ${nextLabel}: ${n / 2} match${n / 2 === 1 ? "" : "es"}` +
         (roundCreated ? `, ${roundCreated} locked placeholder${roundCreated === 1 ? "" : "s"} created` : "") +
-        (roundUnlocked ? `, ${roundUnlocked} unlocked from the published order of play` : "") +
-        (roundUpdated ? `, ${roundUpdated} winner name${roundUpdated === 1 ? "" : "s"} updated` : "") +
-        (locked && !roundUnlocked ? `, ${locked} still locked awaiting the official order of play` : ""),
+        (roundUnlocked ? `, ${roundUnlocked} unlocked — both players known, picks open` : "") +
+        (roundUpdated ? `, ${roundUpdated} update${roundUpdated === 1 ? "" : "s"}` : "") +
+        (locked ? `, ${locked} still locked awaiting both players` : ""),
     );
   }
 
   return summary;
+}
+
+/**
+ * App-load version: at most one bracket check per 3 minutes across
+ * all phones (api_usage_log throttle, same pattern as time
+ * auto-correct). Result-save, cron and the Admin button call
+ * runBracketRounds directly and are never throttled. Never throws.
+ */
+export async function runBracketRoundsThrottled(
+  db: SupabaseClient<Database>,
+  now = new Date(),
+): Promise<BracketSummary | null> {
+  try {
+    const { data } = await db
+      .from("api_usage_log")
+      .select("logged_at")
+      .eq("job", "bracket_rounds_check")
+      .order("logged_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const last = data?.logged_at ? new Date(data.logged_at).getTime() : NaN;
+    if (Number.isFinite(last) && now.getTime() - last < 3 * 60000) return null;
+    await db.from("api_usage_log").insert({
+      job: "bracket_rounds_check",
+      mode: JSON.stringify({ at: now.toISOString() }),
+      calls: 0,
+    });
+    return await runBracketRounds(db, undefined, now);
+  } catch {
+    return null;
+  }
 }
 
 function nextBySlotHas(nextBySlot: Map<number, BracketMatch>, m: BracketMatch): boolean {
