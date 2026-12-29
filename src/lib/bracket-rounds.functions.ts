@@ -3,10 +3,12 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 /**
  * Admin-only: run the self-building rounds check now — create/update
- * locked next-round placeholders and unlock any whose official order
- * of play has been published. The same check also runs on the daily
- * 06:00 sync, the 15-minute reminder cron and after saving a result,
- * so this button is only for "do it right now".
+ * locked next-round placeholders and unlock any whose two players
+ * are known (Marc, 29 Dec 2026), on an auto-correctable estimated
+ * start if the official order is not out yet. The same check also
+ * runs on the daily 06:00 sync, the 15-minute reminder cron, after
+ * saving a result and throttled on Dashboard loads, so this button
+ * is only for "do it right now".
  */
 export const buildBracketRounds = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
