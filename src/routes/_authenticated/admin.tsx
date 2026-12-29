@@ -19,6 +19,14 @@ import {
   undoTimeAutoCorrect,
 } from "@/lib/time-autocorrect.functions";
 import {
+  deleteAutoTickerFn,
+  editAutoTickerFn,
+  getSelfRunningAdmin,
+  runSelfRunningNow,
+  setSelfRunningToggleFn,
+  undoAutoResultFn,
+} from "@/lib/self-running.functions";
+import {
   announceMaxEights,
   getReactionsToggle,
   setReactionsToggle,
@@ -345,6 +353,7 @@ function AdminPage() {
       <LiveScoresAdmin />
       <ReactionsAdmin />
       <TimeAutoCorrectAdmin />
+      <SelfRunningAdmin />
       <ManagePlayers />
       <AdminManager currentUserId={user?.id} />
 
@@ -616,6 +625,181 @@ function TimeAutoCorrectAdmin() {
             </li>
           ))}
         </ul>
+      )}
+    </section>
+  );
+}
+
+
+type SelfRunningState = {
+  toggles: { autoResults: boolean; autoTicker: boolean; selfHealing: boolean };
+  lastCheck: string | null;
+  autoResults: { logId: string; label: string; score: string; total180s: number; at: string; undone: boolean }[];
+  exceptions: { text: string; at: string }[];
+  autoTickers: { day: string; newsId: string; message: string; at: string; deleted: boolean }[];
+  healing: { at: string; fixed: string[]; exceptions: string[]; summary: string } | null;
+};
+
+/**
+ * Self-running pack (Marc, 29 Dec 2026): auto-results with undo,
+ * auto-ticker with delete/edit, nightly self-healing report.
+ */
+function SelfRunningAdmin() {
+  const getState = useServerFn(getSelfRunningAdmin);
+  const runNow = useServerFn(runSelfRunningNow);
+  const saveToggle = useServerFn(setSelfRunningToggleFn);
+  const undoResult = useServerFn(undoAutoResultFn);
+  const deleteTicker = useServerFn(deleteAutoTickerFn);
+  const editTicker = useServerFn(editAutoTickerFn);
+  const queryClient = useQueryClient();
+  const [state, setState] = useState<SelfRunningState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    getState()
+      .then((r) => setState(r as SelfRunningState))
+      .catch(() => setState(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["matches"] });
+    queryClient.invalidateQueries({ queryKey: ["darts-news"] });
+    queryClient.invalidateQueries({ queryKey: ["leaderboard"] });
+  };
+
+  async function act(fn: () => Promise<unknown>, okMsg?: string) {
+    setBusy(true);
+    try {
+      const r = (await fn()) as SelfRunningState & { ok?: boolean; message?: string };
+      setState(r);
+      refresh();
+      if (r.message) {
+        if (r.ok === false) toast.error(r.message);
+        else toast.success(r.message);
+      } else if (okMsg) toast.success(okMsg);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Self-running check failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const toggleRow = (
+    key: "autoResults" | "autoTicker" | "selfHealing",
+    label: string,
+    blurb: string,
+  ) => {
+    const on = state?.toggles[key];
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">
+            {label}: <span className="text-primary">{on === undefined ? "…" : on ? "ON" : "OFF"}</span>
+          </p>
+          <p className="text-xs text-muted-foreground">{blurb}</p>
+        </div>
+        <Button
+          className="h-9"
+          variant={on ? "secondary" : "default"}
+          disabled={busy || on === undefined}
+          onClick={() => act(() => saveToggle({ data: { key, enabled: !on } }), `${label} ${!on ? "on" : "off"}`)}
+        >
+          {on ? "Switch off" : "Switch on"}
+        </Button>
+      </div>
+    );
+  };
+
+  return (
+    <section className="panel mt-6 space-y-3 p-4">
+      <h2 className="font-display text-xl font-bold uppercase">🤖 Self-running</h2>
+      <p className="text-xs text-muted-foreground">
+        Auto-results, auto-ticker and nightly self-healing. Checks run on the
+        15-minute cron and when the app opens.
+        {state?.lastCheck && <> Last check {ukTime(state.lastCheck)}.</>}
+      </p>
+      {toggleRow("autoResults", "1 · Auto-results", "Finished score + 180s auto-saved only when two feed checks agree. Never overwrites a result you entered; undo below.")}
+      {toggleRow("autoTicker", "2 · Auto-ticker", "Publishes the day ticker once every match that day is finished. Delete or edit it below.")}
+      {toggleRow("selfHealing", "5 · Nightly self-healing", "06:00 audit: duplicates, missing results, placeholders, times, counts, feed health. Safe fixes only, report below.")}
+      <div className="flex flex-wrap gap-2">
+        <Button className="h-10" variant="secondary" disabled={busy} onClick={() => act(() => runNow({ data: { healing: false } }), "Self-running check done")}>
+          Check now
+        </Button>
+        <Button className="h-10" variant="secondary" disabled={busy} onClick={() => act(() => runNow({ data: { healing: true } }), "Healing check done")}>
+          Run healing now
+        </Button>
+      </div>
+
+      {state && state.autoResults.length > 0 && (
+        <div>
+          <p className="text-sm font-bold">Auto-saved results</p>
+          <ul className="space-y-1 pt-1 text-sm">
+            {state.autoResults.map((r) => (
+              <li key={r.logId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className={r.undone ? "text-muted-foreground line-through" : ""}>
+                  {r.label}: {r.score}, {r.total180s}×180s
+                  <span className="text-muted-foreground"> · {ukTime(r.at)}</span>
+                </span>
+                {!r.undone && (
+                  <Button className="h-7 px-2 text-xs" variant="ghost" disabled={busy} onClick={() => act(() => undoResult({ data: { logId: r.logId } }))}>
+                    Undo
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {state && state.exceptions.length > 0 && (
+        <div>
+          <p className="text-sm font-bold">⚠️ Exceptions (left for you)</p>
+          <ul className="list-disc space-y-1 pl-5 pt-1 text-sm">
+            {state.exceptions.map((e, i) => (
+              <li key={i}>{e.text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {state && state.autoTickers.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm font-bold">Auto-published tickers</p>
+          {state.autoTickers.map((t) => (
+            <div key={t.newsId} className="space-y-1 rounded-lg bg-secondary/50 p-2">
+              <p className={`text-xs ${t.deleted ? "text-muted-foreground line-through" : ""}`}>
+                {t.day}: {t.message}
+              </p>
+              {!t.deleted && (
+                <div className="flex gap-2">
+                  <Input
+                    className="h-9 flex-1"
+                    maxLength={500}
+                    placeholder="Edit ticker text…"
+                    value={edits[t.newsId] ?? ""}
+                    onChange={(e) => setEdits({ ...edits, [t.newsId]: e.target.value })}
+                    aria-label="Edit auto-ticker"
+                  />
+                  <Button className="h-9" variant="secondary" disabled={busy || !(edits[t.newsId] ?? "").trim()} onClick={() => act(() => editTicker({ data: { newsId: t.newsId, message: (edits[t.newsId] ?? "").trim() } }))}>
+                    Save edit
+                  </Button>
+                  <Button className="h-9" variant="ghost" disabled={busy} onClick={() => act(() => deleteTicker({ data: { newsId: t.newsId } }))}>
+                    Delete
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {state?.healing && (
+        <div>
+          <p className="text-sm font-bold">🩺 Latest healing report</p>
+          <p className="pt-1 text-sm">{state.healing.summary}</p>
+        </div>
       )}
     </section>
   );
