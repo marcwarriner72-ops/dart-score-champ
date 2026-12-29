@@ -869,8 +869,8 @@ export async function runBracketRounds(
           const { error: moveError } = await db
             .from("matches")
             .update({
-              player_a: hit.a,
-              player_b: hit.b,
+              // Names/order stay exactly as unlocked: picks already
+              // made store winner/score by side, so never swap sides.
               starts_at: publishedStart.toISOString(),
               session: sessionLabelFor(hit.sessionStart),
               match_label: `Match ${slot}`,
