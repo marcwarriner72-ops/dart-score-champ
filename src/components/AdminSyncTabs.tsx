@@ -102,11 +102,11 @@ export function AdminSyncTabs() {
             <h3 className="font-bold">Later rounds build themselves</h3>
             <p className="text-muted-foreground">
               The next round appears on its own as locked placeholders — &ldquo;Winner of Littler v
-              Williams v Winner of Dekker v Doets&rdquo; — so everyone can see the potential pairings,
-              but nobody can predict until the official order of play names both players and their
-              session. As results go in, each side updates to the winner&apos;s name, still locked.
-              The check runs every 15 minutes, at 06:00, and whenever you save a result; this button
-              runs it right now.
+              Williams v Winner of Dekker v Doets&rdquo; — so everyone can see the potential pairings.
+              As soon as both players are known, predicting unlocks straight away, even before the
+              official order of play; the start time is an estimate that auto-corrects when the real
+              listed time appears. The check runs every 15 minutes, at 06:00, whenever you save a
+              result and when the app loads; this button runs it right now.
             </p>
             <button
               type="button"
