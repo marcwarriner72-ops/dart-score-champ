@@ -939,7 +939,7 @@ function ResultForm({ match, allMatches }: { match: Match; allMatches: Match[] }
       if (error) throw error;
       // Self-building rounds: this result may complete a feeder match,
       // so refresh locked next-round placeholders ("Winner: X") and
-      // unlock anything whose order of play is published. A hiccup
+      // unlock anything whose two players are now known. A hiccup
       // here never undoes the saved result — the 15-minute cron and
       // the Admin button run the same check.
       // Banter chat auto-post for any max-8 (exact + exact 180s).
@@ -964,7 +964,7 @@ function ResultForm({ match, allMatches }: { match: Match; allMatches: Match[] }
           `${bracket.unlocked} next-round match${bracket.unlocked === 1 ? "" : "es"} unlocked — picks are open.`,
         );
       } else if (bracket && bracket.created > 0) {
-        toast.success("Next round built — locked until the official order of play.");
+        toast.success("Next round built — each match unlocks when both players are known.");
       }
       invalidate();
     },
