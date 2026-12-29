@@ -33,7 +33,22 @@ export const Route = createFileRoute("/api/public/send-reminders")({
           } catch (timeError) {
             console.error("time auto-correct check failed", timeError);
           }
-          return Response.json({ ...reminders, bracket, timeAutoCorrect });
+          // Self-running pack (Marc, 29 Dec 2026): auto-results +
+          // auto-ticker ride this 15-minute cron. Isolated.
+          let selfRunning = null;
+          try {
+            const { runSelfRunning } = await import("@/lib/self-running.server");
+            const r = await runSelfRunning(supabaseAdmin, { force: true });
+            selfRunning = {
+              saved: r.autoResults.saved,
+              pending: r.autoResults.pending,
+              exceptions: r.autoResults.exceptions,
+              tickerPublished: r.autoTicker.published,
+            };
+          } catch (selfError) {
+            console.error("self-running check failed", selfError);
+          }
+          return Response.json({ ...reminders, bracket, timeAutoCorrect, selfRunning });
         } catch (error) {
           console.error("Reminder send failed", error instanceof Error ? error.message : "Unknown error");
           return Response.json({ success: false, error: "Reminder send failed" }, { status: 502 });
