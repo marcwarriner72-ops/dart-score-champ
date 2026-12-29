@@ -32,18 +32,25 @@ async function requireAdmin(context: {
 }
 
 /**
- * Signed-in players: run a throttled check (Dashboard load). Silent
- * by design — returns how many times changed so the client can
- * refresh fixtures; never errors at the user.
+ * Signed-in players: run throttled checks (Dashboard load). Silent
+ * by design — returns how many fixtures changed so the client can
+ * refresh; never errors at the user. Bracket unlocks run first
+ * (Marc, 29 Dec 2026: both players known = picks open), then time
+ * auto-correct can refine any newly unlocked estimated start.
  */
 export const runTimeAutoCorrectCheck = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
     try {
       const db = await adminDb();
+      const { runBracketRoundsThrottled } = await import("@/lib/darts-sync.server");
+      const bracket = await runBracketRoundsThrottled(db).catch(() => null);
       const { runTimeAutoCorrect } = await import("@/lib/time-autocorrect.server");
       const summary = await runTimeAutoCorrect(db);
-      return { changed: summary.changes.length };
+      const bracketChanged = bracket
+        ? bracket.created + bracket.updated + bracket.unlocked
+        : 0;
+      return { changed: summary.changes.length + bracketChanged };
     } catch {
       return { changed: 0 };
     }
