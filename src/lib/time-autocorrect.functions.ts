@@ -50,7 +50,17 @@ export const runTimeAutoCorrectCheck = createServerFn({ method: "POST" })
       const bracketChanged = bracket
         ? bracket.created + bracket.updated + bracket.unlocked
         : 0;
-      return { changed: summary.changes.length + bracketChanged };
+      // Self-running pack (Marc, 29 Dec 2026): auto-results +
+      // auto-ticker on app load, throttled server-side. Silent.
+      let selfChanged = 0;
+      try {
+        const { runSelfRunning } = await import("@/lib/self-running.server");
+        const r = await runSelfRunning(db);
+        selfChanged = r.changed;
+      } catch {
+        /* silent */
+      }
+      return { changed: summary.changes.length + bracketChanged + selfChanged };
     } catch {
       return { changed: 0 };
     }
