@@ -3,6 +3,7 @@ import {
   bracketSlotId,
   bracketSlotOf,
   feederWinner,
+  knownBracketPairing,
   nextRoundLabel,
   placeholderSideName,
   roundKey,
@@ -55,6 +56,20 @@ test("placeholder sides name the pairing, then the winner", () => {
   // Level or unfinished scores never name a winner.
   expect(feederWinner(feeder({ status: "finished", score_a: 3, score_b: 3 }))).toBeNull();
   expect(feederWinner(feeder({ score_a: 4, score_b: 1 }))).toBeNull();
+});
+
+test("both players known is the unlock trigger, one is not", () => {
+  const doneA = feeder({ status: "finished", score_a: 4, score_b: 1 });
+  const doneB = feeder({
+    player_a: "Cor Dekker",
+    player_b: "Kevin Doets",
+    status: "finished",
+    score_a: 4,
+    score_b: 2,
+  });
+  expect(knownBracketPairing(doneA, doneB)).toEqual(["Luke Littler", "Cor Dekker"]);
+  expect(knownBracketPairing(doneA, feeder({}))).toBeNull();
+  expect(knownBracketPairing(feeder({}), doneB)).toBeNull();
 });
 
 test("session stagger follows the app pattern", () => {
