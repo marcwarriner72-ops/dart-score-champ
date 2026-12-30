@@ -24,7 +24,11 @@ import { fetchTickerItems, tickerSlugNames } from "./live-scores.server";
  *    those are staggered estimates, not Marc's hand corrections, so
  *    the flag alone does not block correction; the manual-note log
  *    (which only Admin hand-edits write) is the protection.
- *  - Sanity: feed time must be within 6 hours of the current time.
+ *  - Sanity: feed time must be within 12 hours of the current time
+ *    (same-day session swap: Soutar v Crabtree 30 Dec 2026 was
+ *    estimated 19:15, played 12:45 — a 6.5h shift the old 6h cap
+ *    rejected, stranding it unscored). Same London date only, so
+ *    a feed glitch still cannot move a match to another day.
  *  - Every change logged (Admin shows old → new with undo).
  *  - Admin toggle, default ON; off stops all checking instantly.
  *  - Silent failure, shared feed cache, backoff — no credits, no
@@ -43,7 +47,7 @@ type Db = SupabaseClient<Database>;
 
 export const TIME_AUTOCORRECT_THROTTLE_MS = 3 * 60_000;
 const MIN_LEAD_MS = 15 * 60_000;
-const MAX_SHIFT_MS = 6 * 60 * 60_000;
+const MAX_SHIFT_MS = 12 * 60 * 60_000;
 // A week ahead so a next-round tie unlocked early on an estimated
 // start (Marc, 29 Dec 2026) picks up its listed start whenever the
 // feed publishes it; the 6-hour shift safeguard still applies.
@@ -257,6 +261,8 @@ export async function runTimeAutoCorrect(
       if (feedTime.getTime() === current.getTime()) continue;
       if (feedTime.getTime() < now.getTime() + MIN_LEAD_MS) continue; // never <15 min lead
       if (Math.abs(feedTime.getTime() - current.getTime()) > MAX_SHIFT_MS) continue;
+      // feedTime is built on the match's London date by construction,
+      // so a session swap can never move a match to another day.
       if (current.getTime() <= now.getTime()) continue; // already locked
 
       const { error: updateError } = await db
