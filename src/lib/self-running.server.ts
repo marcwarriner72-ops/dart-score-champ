@@ -264,13 +264,16 @@ export type AutoResultSummary = {
 };
 
 /**
- * 1. Auto-results. Candidates: real, started, unscored, last 48h
- * (feed only lists recent matches). Two agreeing checks required.
+ * 1. Auto-results. Candidates: real, unscored, last 48h, plus
+ * matches listed up to 12h ahead whose feed result already shows
+ * finished (played earlier than the app estimate — Soutar v
+ * Crabtree 30 Dec 2026). Two agreeing checks required.
  */
 export async function runAutoResults(db: Db, now = new Date()): Promise<AutoResultSummary> {
   const summary: AutoResultSummary = { saved: [], exceptions: [], pending: [] };
   const from = new Date(now.getTime() - 48 * 3600000).toISOString();
-  const matches = await fetchMatches(db, from, now.toISOString());
+  const horizon = new Date(now.getTime() + 12 * 3600000);
+  const matches = await fetchMatches(db, from, horizon.toISOString());
   const candidates = matches
     .filter(
       (m) =>
@@ -278,8 +281,14 @@ export async function runAutoResults(db: Db, now = new Date()): Promise<AutoResu
         m.status !== "finished" &&
         m.score_a == null &&
         m.score_b == null &&
-        new Date(m.starts_at).getTime() <= now.getTime(),
+        new Date(m.starts_at).getTime() <= horizon.getTime(),
     )
+    // Started matches first, then played-early future-listed ones.
+    .sort((a, b) => {
+      const aStarted = new Date(a.starts_at).getTime() <= now.getTime() ? 0 : 1;
+      const bStarted = new Date(b.starts_at).getTime() <= now.getTime() ? 0 : 1;
+      return aStarted - bStarted || a.starts_at.localeCompare(b.starts_at);
+    })
     .slice(0, 8);
   if (candidates.length === 0) return summary;
 
