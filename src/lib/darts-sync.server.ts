@@ -64,7 +64,13 @@ export function parseIcs(text: string): IcsEvent[] {
 /** "Grand Slam of Darts: Group stage, 7pm (Sky Sports)" -> tournament + round */
 export function splitSummary(summary: string) {
   const noTv = summary.replace(/\s*\([^)]*\)\s*$/, "").trim();
-  const [tournament, rest] = noTv.split(/:\s*/, 2);
+  // Split on the FIRST colon only: a plain split(/:\s*/, 2) truncates
+  // at the time's colon too, so "Semi-finals, 7:30pm" became round
+  // "Semi-finals, 7" and 12:30/7:30 sessions never matched their
+  // round (SF placeholders stranded on +48h estimates, 31 Dec 2026).
+  const colon = noTv.indexOf(":");
+  const tournament = colon >= 0 ? noTv.slice(0, colon) : noTv;
+  const rest = colon >= 0 ? noTv.slice(colon + 1).trim() : undefined;
   const round = rest ? rest.replace(/,\s*\d{1,2}(:\d{2})?\s*(am|pm)\s*$/i, "").trim() : null;
   return { tournament: (tournament ?? "").trim(), round: round || null };
 }
@@ -825,7 +831,10 @@ export async function runBracketRounds(
           format: feederA.format ?? "sets",
           country: feederA.country,
           external_event_id: bracketSlotId(nextLabel, slot),
-          starts_at_manual: true,
+          // Placeholder start is an estimate, not a hand-set time:
+          // keep it auto-correctable so official sessions can retime
+          // it (Marc's Admin hand-edits set the flag + manual note).
+          starts_at_manual: false,
         };
         const { data: inserted, error: insertError } = await db
           .from("matches")
@@ -937,15 +946,42 @@ export async function runBracketRounds(
       }
 
       // Still locked: keep the sides current ("Winner: X" as feeders
-      // finish, back to "Winner of A v B" if a result is re-opened).
-      if (row.player_a !== sideA || row.player_b !== sideB) {
+      // finish, back to "Winner of A v B" if a result is re-opened),
+      // and retime onto the official session stagger when sessions
+      // are known but the placeholder still carries a rough estimate
+      // (e.g. created before the calendar session matched, or on the
+      // +48h fallback). Material moves only (>3h); the unlock path
+      // and feed auto-correct refine from there.
+      const sessionStart = sessions.length
+        ? sessionMatchStart(
+            sessions[Math.min(sessions.length - 1, Math.floor((slot - 1) / perSession))]!.start,
+            (slot - 1) % perSession,
+            perSession,
+            nextLabel,
+          )
+        : null;
+      const retime =
+        row.starts_at_manual === false &&
+        sessionStart &&
+        sessionStart.getTime() > now.getTime() + 15 * 60000 &&
+        Math.abs(sessionStart.getTime() - new Date(row.starts_at).getTime()) > 3 * 3600000
+          ? sessionStart
+          : null;
+      if (row.player_a !== sideA || row.player_b !== sideB || retime) {
         const { error: updateError } = await db
           .from("matches")
-          .update({ player_a: sideA, player_b: sideB })
+          .update({
+            player_a: sideA,
+            player_b: sideB,
+            ...(retime
+              ? { starts_at: retime.toISOString(), session: sessionLabelFor(retime) }
+              : {}),
+          })
           .eq("id", row.id);
         if (!updateError) {
           summary.updated++;
           roundUpdated++;
+          if (retime) row = { ...row, starts_at: retime.toISOString() };
         }
       }
     }
